@@ -8,8 +8,8 @@ on:
       comando:
         description: "O que rodar"
         type: choice
-        default: fila
-        options: [fila, publicar]
+        default: publicar
+        options: [publicar, fila, contas, ler-trials]
 
 concurrency:
   group: robo-publicador
@@ -53,8 +53,7 @@ jobs:
         env:
           COMANDO: ${{ github.event_name == 'schedule' && 'publicar' || inputs.comando }}
         run: |
-          if [ "$COMANDO" = "publicar" ]; then
-            python main.py publicar
-          else
-            python -m services.sheets
-          fi
+          case "$COMANDO" in
+            publicar|contas|ler-trials) python main.py "$COMANDO" ;;
+            *) python -m services.sheets ;;
+          esac
