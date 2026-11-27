@@ -16,6 +16,7 @@ import sys
 
 import config
 from services import videos
+from services import trials
 from services.publishers import instagram, tiktok, youtube
 from services.sheets import Conteudo, PlanilhaConteudos, Status
 from utils import registro
@@ -37,7 +38,10 @@ def _instagram(rede):
             raise RuntimeError(f"{rede}: INSTAGRAM_ID/META_TOKEN não preenchidos no .env")
         if teste:
             log.warning("Instagram não tem modo privado: o --teste PUBLICA de verdade no perfil")
-        return instagram.publicar_reel(video, item.copy, conta)
+        trial = rede == "instagram" and item.eh_trial and not getattr(item, "_para_cortes", False)
+        if trial:
+            log.info("Linha %s: publicando como TRIAL REEL (só não seguidores)", item.linha)
+        return instagram.publicar_reel(video, item.copy, conta, trial=trial)
     return publicar
 
 
@@ -58,7 +62,16 @@ PROGRAMAVEIS = {"youtube"}
 
 
 def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
-    """instagram2 (@cortes) só entra se a coluna M "Guilherme 2" estiver preenchida."""
+    """instagram2 (@cortes) só entra se a coluna M "Guilherme 2" estiver preenchida.
+
+    Linha com Trial = sim: só o perfil principal (como trial). O @cortes vem depois,
+    pelo veredito do teste (ver services/trials.py).
+    """
+    if getattr(item, "_para_cortes", False):
+        return [r for r in redes if r == "instagram2"]
+    if item.eh_trial or item.cortes_dt:
+        # trial: @cortes depende do veredito; data na coluna "Guilherme 2": @cortes sai nessa data
+        return [r for r in redes if r != "instagram2"]
     return [r for r in redes if r != "instagram2" or item.guilherme_2.strip()]
 
 
@@ -85,6 +98,8 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
                     post_id = PUBLICADORES[rede](video, item, teste)
                     if not teste:
                         registro.marcar(item.chave, rede, post_id, item.linha)
+                        if rede == "instagram" and item.eh_trial and not getattr(item, "_para_cortes", False):
+                            trials.registrar(item, post_id)
                 except Exception as e:
                     log.exception("Linha %s: falha no %s", item.linha, rede)
                     erros.append(f"{rede}: {e}")
@@ -93,7 +108,8 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
             if erros:
                 planilha.atualizar_status(item, Status.ERRO, " | ".join(erros))
             elif not antecipado:
-                planilha.atualizar_status(item, Status.POSTADO)
+                em_teste = item.eh_trial and not getattr(item, "_para_cortes", False)
+                planilha.atualizar_status(item, Status.EM_TESTE if em_teste else Status.POSTADO)
         sucesso = not erros
         return sucesso
 
@@ -105,7 +121,9 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
     finally:
         if temporario:
             videos.finalizar(video, True)  # apaga o baixado do Drive
-        elif sucesso and not teste and not antecipado and video:
+        elif sucesso and not teste and not antecipado and video and \
+                (getattr(item, "_para_cortes", False) or not (item.eh_trial or item.cortes_dt)):
+            # trial ou @cortes com data: o vídeo fica na pasta até sair no @cortes
             # só sai da pasta quando todas as redes estiverem feitas
             if all(registro.ja_publicado(item.chave, r) for r in redes):
                 videos.finalizar(video, False)
@@ -141,6 +159,23 @@ def cmd_publicar(args) -> int:
                     tarefas.append((item, True))
         tarefas = tarefas[: config.MAX_POR_EXECUCAO]
 
+    # trava dos trials: no máximo TRIAL_MAX_DIA por dia no perfil principal
+    if any(i.eh_trial for i, _ in tarefas) and not args.teste:
+        feitos = trials.trials_hoje()
+        mantidas = []
+        for item, antecipado in tarefas:
+            if item.eh_trial and not antecipado:
+                if feitos >= config.TRIAL_MAX_DIA:
+                    log.warning("Linha %s: limite de %s trials por dia atingido, fica para amanhã",
+                                item.linha, config.TRIAL_MAX_DIA)
+                    continue
+                feitos += 1
+            mantidas.append((item, antecipado))
+        tarefas = mantidas
+
+    if not args.linha and not args.teste:
+        _rodar_trials(planilha, redes)
+
     if not tarefas:
         log.info("Nada para publicar ou programar agora.")
         return 0
@@ -153,6 +188,138 @@ def cmd_publicar(args) -> int:
         ok += publicar_linha(planilha, item, redes, args.teste, antecipado)
     log.info("Fim: %s ok, %s com erro", ok, len(tarefas) - ok)
     return 0 if ok == len(tarefas) else 1
+
+
+def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
+    """Lê os testes em andamento e manda para o @cortes o que o veredito mandou."""
+    if "instagram" not in redes:
+        return
+    try:
+        trials.ler()
+    except Exception:
+        log.exception("Falha ao ler os trials (a publicação continua)")
+    if "instagram2" not in redes:
+        return
+    # 1) data marcada na coluna "Guilherme 2" (ex.: 7 dias depois da principal)
+    vereditos = trials.vereditos_por_linha()
+    feitos = 0
+    for item in planilha.buscar_cortes_agendados():
+        if feitos >= config.MAX_POR_EXECUCAO:
+            break
+        if registro.ja_publicado(item.chave, "instagram2"):
+            continue
+        if not registro.ja_publicado(item.chave, "instagram"):
+            continue  # só cuida do @cortes do que o próprio robô publicou na principal
+        if item.eh_trial:
+            v = vereditos.get(item.linha, "")
+            if v not in (trials.VENCEU, trials.MEIO):
+                if v == trials.GANCHO:
+                    log.info("Linha %s: perdeu no gancho, não vai para o @cortes", item.linha)
+                continue  # ainda em teste ou perdeu no gancho
+        item._para_cortes = True
+        log.info("Linha %s: @cortes na data da coluna Guilherme 2 (%s)", item.linha, item.guilherme_2)
+        if publicar_linha(planilha, item, ["instagram2"], teste=False):
+            feitos += 1
+            if item.eh_trial:
+                trials.marcar_cortes_por_linha(item.linha, "postado " + __import__("datetime").datetime.now().strftime("%d/%m %H:%M"))
+
+    # 2) trials sem data na coluna "Guilherme 2": segue o veredito
+    for linha_testes, linha in trials.pendentes_para_cortes()[: config.MAX_POR_EXECUCAO]:
+        try:
+            item = planilha.obter(linha)
+            if item.cortes_dt:
+                continue  # tem data própria, tratado acima
+            item._para_cortes = True
+            if publicar_linha(planilha, item, ["instagram2"], teste=False):
+                trials.marcar_cortes(linha_testes, "postado " + __import__("datetime").datetime.now().strftime("%d/%m %H:%M"))
+        except Exception:
+            log.exception("Linha %s: falha ao mandar para o @cortes", linha)
+
+
+def cmd_checar_metricas(_args) -> int:
+    """Lê as métricas do último Reel do perfil principal (confere a permissão instagram_manage_insights)."""
+    import requests
+    conta = instagram.contas_configuradas().get("instagram")
+    dados = instagram._checar(requests.get(f"{instagram.API}/{conta['ig_id']}/media", params={
+        "fields": "id,media_product_type,timestamp,permalink", "limit": 25,
+        "access_token": instagram.token_atual(conta)}, timeout=30))
+    reels = [m for m in dados.get("data", []) if m.get("media_product_type") == "REELS"]
+    if not reels:
+        print("\nNenhum Reel recente encontrado.\n")
+        return 1
+    m = reels[0]
+    print(f"\nÚltimo Reel: {m.get('timestamp')}  {m.get('permalink')}")
+    try:
+        met = instagram.metricas_reel(m["id"], conta)
+    except Exception as e:
+        print(f"\nFALHOU: {e}\n(o token precisa da permissão instagram_manage_insights)\n")
+        return 1
+    for k in ("views", "reach", "shares", "saved", "likes", "comments", "tempo_medio_s"):
+        print(f"  {k:<14} {met.get(k)}")
+    falta = [k for k in ("views", "reach", "shares", "tempo_medio_s") if met.get(k) is None]
+    print("\nOK: o robô consegue ler as métricas." if not falta else f"\nAtenção: faltaram {falta}.")
+    print()
+    return 0
+
+
+def cmd_diagnostico_upload(args) -> int:
+    """Sobe o vídeo da linha em 3 jeitos diferentes SEM PUBLICAR (contêiner expira sozinho em 24h)."""
+    import json as _json, time as _time, requests
+    planilha = PlanilhaConteudos()
+    item = planilha.obter(args.linha)
+    video, temp = videos.obter_video(item)
+    conta = instagram.contas_configuradas()["instagram"]
+    token, ig = instagram.token_atual(conta), conta["ig_id"]
+    tam = video.stat().st_size
+    print(f"\nVídeo: {video.name} ({tam/1e6:.1f} MB)\n")
+
+    def tentar(nome, campos, modo):
+        print(f"--- {nome}")
+        t0 = _time.time()
+        r = requests.post(f"{instagram.API}/{ig}/media", data={**campos, "access_token": token}, timeout=60)
+        print("  contêiner:", r.status_code, r.text[:300])
+        if r.status_code >= 400:
+            return
+        cid = r.json()["id"]
+        h = {"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(tam)}
+        if modo == "bytes":
+            corpo = video.read_bytes()
+            h["Content-Type"] = "application/octet-stream"
+        else:
+            corpo = open(video, "rb")
+        try:
+            u = requests.post(f"{instagram.RUPLOAD}/{cid}", data=corpo, headers=h, timeout=900)
+            print(f"  upload ({modo}): {u.status_code} em {_time.time()-t0:.0f}s ->", u.text[:300])
+        except Exception as e:
+            print("  upload falhou:", e)
+            return
+        for _ in range(30):
+            st = requests.get(f"{instagram.API}/{cid}", params={"fields": "status_code,status", "access_token": token}, timeout=30).json()
+            if st.get("status_code") in ("FINISHED", "ERROR", "EXPIRED"):
+                break
+            _time.sleep(10)
+        print("  processamento:", st, "\n")
+
+    base = {"media_type": "REELS", "upload_type": "resumable", "caption": "teste", "share_to_feed": "true"}
+    tentar("1) Reel normal, arquivo em streaming", base, "stream")
+    tentar("2) Reel normal, arquivo em bytes", base, "bytes")
+    tentar("3) Trial, arquivo em bytes", {**base, "trial_params": _json.dumps({"graduation_strategy": "MANUAL"})}, "bytes")
+    print("Nada foi publicado. Copie tudo acima e mande para o Claude.\n")
+    return 0
+
+
+def cmd_ler_trials(_args) -> int:
+    resumo = trials.ler()
+    if not resumo:
+        print("\nNenhum trial em andamento na aba Testes.\n")
+        return 0
+    print()
+    for x in resumo:
+        tempo = "-" if x["tempo_s"] is None else f'{x["tempo_s"]}s'
+        cm = "-" if x["comp_mil"] is None else x["comp_mil"]
+        print(f'Linha {x["linha_conteudos"]:>5} | {x["veredito"]:<22} | tempo {tempo:>6} | compart./mil {cm:>6} | {x["video"]}')
+    print("\nDetalhes e o que fazer: aba 'Testes' da planilha.\n")
+    return 0
 
 
 def cmd_contas(_args) -> int:
@@ -324,6 +491,11 @@ def main() -> int:
     sub.add_parser("teste-tiktok", help="Posta um vídeo PRIVADO de teste no TikTok").set_defaults(func=cmd_teste_tiktok)
     sub.add_parser("tiktok", help="Mostra o perfil do TikTok conectado").set_defaults(func=cmd_tiktok)
     sub.add_parser("contas", help="Mostra os perfis do Instagram conectados").set_defaults(func=cmd_contas)
+    pd = sub.add_parser("diagnostico-upload", help="Testa o envio do vídeo sem publicar")
+    pd.add_argument("--linha", type=int, required=True)
+    pd.set_defaults(func=cmd_diagnostico_upload)
+    sub.add_parser("checar-metricas", help="Confere se o token lê as métricas").set_defaults(func=cmd_checar_metricas)
+    sub.add_parser("ler-trials", help="Lê as métricas dos trial reels e dá o veredito").set_defaults(func=cmd_ler_trials)
     sub.add_parser("salvar-token", help="Grava no .env o token copiado da Meta").set_defaults(func=cmd_salvar_token)
     sub.add_parser("descobrir-instagram", help="Acha os IDs dos perfis e grava no .env").set_defaults(func=cmd_descobrir)
 

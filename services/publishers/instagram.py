@@ -120,17 +120,31 @@ def descobrir_contas(token: str, business_id: str) -> list[dict]:
 # Publicação
 # ---------------------------------------------------------------------------
 def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: bool = True,
-                  espera_max_s: int = 900) -> str:
-    """Publica o Reel e devolve o ID da publicação."""
+                  espera_max_s: int = 1500, trial: bool = False) -> str:
+    """Publica o Reel e devolve o ID da publicação.
+
+    trial=True: publica como trial reel (só não seguidores). A liberação para os
+    seguidores é manual no app (a API da Meta ainda não permite).
+    """
     token = token_atual(conta)
     ig_id = conta["ig_id"]
     legenda = (legenda or "").strip()[:LIMITE_LEGENDA]
 
+    if trial:
+        # 24/11/2026: com envio por arquivo (resumable) o Instagram aceitou o trial_params,
+        # mas publicou como Reel NORMAL. Até o envio por link público estar pronto,
+        # o robô se recusa a publicar trial (melhor dar erro do que sair no feed).
+        raise ErroInstagram("Trial pausado: o envio por arquivo publica como Reel normal. "
+                            "Aguardando o envio por link público.")
+
     # 1. contêiner
-    dados = _checar(requests.post(f"{API}/{ig_id}/media", data={
+    campos = {
         "media_type": "REELS", "upload_type": "resumable", "caption": legenda,
         "share_to_feed": "true" if compartilhar_no_feed else "false", "access_token": token,
-    }, timeout=60))
+    }
+    if trial:
+        campos["trial_params"] = json.dumps({"graduation_strategy": "MANUAL"})
+    dados = _checar(requests.post(f"{API}/{ig_id}/media", data=campos, timeout=60))
     container = dados["id"]
     log.info("Instagram (%s): contêiner %s criado, enviando vídeo...", conta["rede"], container)
 
@@ -139,9 +153,15 @@ def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: 
     with open(video, "rb") as f:
         r = requests.post(f"{RUPLOAD}/{container}", data=f, timeout=600, headers={
             "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(tamanho)})
-    resultado = _checar(r)
-    if not resultado.get("success", True):
-        raise ErroInstagram(f"Upload recusado: {resultado}")
+    try:
+        resultado = _checar(r)
+        if not resultado.get("success", True):
+            log.warning("Instagram (%s): upload respondeu %s — conferindo o processamento", conta["rede"], resultado)
+    except ErroInstagram as e:
+        # Na prática o rupload às vezes responde ProcessingFailedError mesmo tendo recebido o
+        # vídeo inteiro (testado em 24/11/2026: o contêiner terminou como FINISHED).
+        # Quem decide é o status do contêiner, conferido logo abaixo.
+        log.warning("Instagram (%s): upload respondeu erro (%s) — conferindo o processamento", conta["rede"], e)
 
     # 3. aguarda processamento
     inicio = time.time()
@@ -168,3 +188,48 @@ def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: 
         link = None
     log.info("Instagram OK (%s): %s", conta["rede"], link or media_id)
     return media_id
+
+
+# ---------------------------------------------------------------------------
+# Métricas (precisa da permissão instagram_manage_insights no token)
+# ---------------------------------------------------------------------------
+METRICAS_REEL = ["views", "reach", "shares", "saved", "likes", "comments", "ig_reels_avg_watch_time"]
+
+
+def metricas_reel(media_id: str, conta: dict) -> dict:
+    """{'views':..,'reach':..,'shares':..,'saved':..,'likes':..,'comments':..,'tempo_medio_s':..,'permalink':..}
+
+    Pede tudo de uma vez; se a Meta recusar alguma métrica, tenta uma a uma e
+    devolve as que vierem (as que faltarem ficam None).
+    """
+    token = token_atual(conta)
+
+    def _pedir(metricas):
+        dados = _checar(requests.get(f"{API}/{media_id}/insights", params={
+            "metric": ",".join(metricas), "access_token": token}, timeout=30))
+        out = {}
+        for m in dados.get("data", []):
+            valores = m.get("values") or [{}]
+            out[m["name"]] = m.get("total_value", {}).get("value", valores[0].get("value"))
+        return out
+
+    try:
+        brutos = _pedir(METRICAS_REEL)
+    except ErroInstagram as e:
+        if "permission" in str(e).lower() or "(código 10/" in str(e) or "(código 200/" in str(e):
+            raise
+        brutos = {}
+        for m in METRICAS_REEL:
+            try:
+                brutos.update(_pedir([m]))
+            except ErroInstagram as e2:
+                log.debug("Métrica %s indisponível para %s: %s", m, media_id, e2)
+
+    tempo_ms = brutos.pop("ig_reels_avg_watch_time", None)
+    brutos["tempo_medio_s"] = round(tempo_ms / 1000, 1) if isinstance(tempo_ms, (int, float)) else None
+    try:
+        brutos["permalink"] = _checar(requests.get(f"{API}/{media_id}", params={
+            "fields": "permalink", "access_token": token}, timeout=30)).get("permalink")
+    except ErroInstagram:
+        brutos["permalink"] = None
+    return brutos

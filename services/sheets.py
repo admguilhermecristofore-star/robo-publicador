@@ -64,6 +64,7 @@ COLUNAS = {
     "ano": "Ano",
     "guilherme_2": "Guilherme 2",
     "link_drive": "Link drive",
+    "trial": "Trial",  # opcional: "sim" = publica como trial reel no perfil principal
 }
 OBRIGATORIAS = {"copy", "titulo", "tags", "data_postar", "status", "link_drive"}
 EDITAVEIS = {"status"}  # protege as fórmulas =AI() e as colunas da equipe
@@ -75,6 +76,7 @@ class Status:
     AGENDADO = "agendado"        # sinônimo de pendente (também é publicado)
     PROCESSANDO = "processando"  # robô publicando esta linha (trava)
     POSTADO = "postado"
+    EM_TESTE = "em teste"        # publicado como trial reel, aguardando o veredito
     ERRO = "erro"
 
 
@@ -152,6 +154,16 @@ class Conteudo:
     ano: str = ""
     guilherme_2: str = ""
     link_drive: str = ""
+    trial: str = ""
+
+    @property
+    def cortes_dt(self) -> datetime | None:
+        """Coluna "Guilherme 2" com data = publicar no @cortes nessa data (ex.: 7 dias depois)."""
+        return parse_data(self.guilherme_2)
+
+    @property
+    def eh_trial(self) -> bool:
+        return _normalizar(self.trial) in {"sim", "s", "x", "trial", "teste", "true", "1"}
 
     @property
     def status_norm(self) -> str:
@@ -284,6 +296,19 @@ class PlanilhaConteudos:
                 continue
             prontos.append(c)
         return sorted(prontos, key=lambda c: c.data_postar_dt)
+
+    def buscar_cortes_agendados(self, agora: datetime | None = None) -> list[Conteudo]:
+        """Linhas cuja data do @cortes (coluna "Guilherme 2") já chegou, dentro da janela de atraso."""
+        agora = agora or datetime.now(TZ)
+        itens = []
+        for c in self.listar():
+            d = c.cortes_dt
+            if d is None or d > agora:
+                continue
+            if config.ATRASO_MAX_HORAS > 0 and (agora - d).total_seconds() > config.ATRASO_MAX_HORAS * 3600:
+                continue
+            itens.append(c)
+        return sorted(itens, key=lambda c: c.cortes_dt)
 
     def buscar_proximos(self, horas: float, agora: datetime | None = None) -> list[Conteudo]:
         """Pendentes completos cuja Data Postar está nas próximas X horas (para programar no YouTube)."""

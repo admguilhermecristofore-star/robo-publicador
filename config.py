@@ -45,6 +45,14 @@ MAX_POR_EXECUCAO = int(os.getenv("MAX_POR_EXECUCAO", "5"))     # trava de segura
 YOUTUBE_ANTECEDENCIA_HORAS = float(os.getenv("YOUTUBE_ANTECEDENCIA_HORAS", "24"))  # 0 = não programa, publica na hora
 META_API_VERSION = os.getenv("META_API_VERSION", "v23.0")
 META_TOKEN = os.getenv("META_TOKEN", "")          # token do usuário do sistema (vale para os 2 perfis)
-META_BUSINESS_ID = os.getenv("META_BUSINESS_ID", "")
+META_BUSINESS_ID = os.getenv("META_BUSINESS_ID", "6930898100278390")
 TIKTOK_DIAS = int(os.getenv("TIKTOK_DIAS", "10"))  # quantos dias à frente o kit do TikTok mostra
 ATRASO_MAX_HORAS = float(os.getenv("ATRASO_MAX_HORAS", "12"))  # não publica sozinho o que atrasou mais que isso
+
+# Trial reels (teste com não seguidores antes do feed)
+TRIAL_HORAS_DECISAO = float(os.getenv("TRIAL_HORAS_DECISAO", "48"))  # quando o robô dá o veredito
+TRIAL_TEMPO_MIN_S = float(os.getenv("TRIAL_TEMPO_MIN_S", "10"))      # tempo médio para vencer
+TRIAL_COMP_MIL_MIN = float(os.getenv("TRIAL_COMP_MIL_MIN", "10"))    # compartilhamentos por mil de alcance para vencer
+TRIAL_TEMPO_GANCHO_S = float(os.getenv("TRIAL_TEMPO_GANCHO_S", "7")) # abaixo disso o problema é o gancho
+TRIAL_VENCEDORES_DIA = int(os.getenv("TRIAL_VENCEDORES_DIA", "2"))   # quantos liberar por dia na principal
+TRIAL_MAX_DIA = int(os.getenv("TRIAL_MAX_DIA", "5"))                 # trava: trials por dia no perfil principal
