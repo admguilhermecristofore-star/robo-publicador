@@ -38,6 +38,8 @@ def _instagram(rede):
             raise RuntimeError(f"{rede}: INSTAGRAM_ID/META_TOKEN não preenchidos no .env")
         if teste:
             log.warning("Instagram não tem modo privado: o --teste PUBLICA de verdade no perfil")
+        if item.eh_imagem:  # carrossel/estático: "video" aqui é a lista de links das imagens
+            return instagram.publicar_imagens(video, item.copy, conta)
         trial = rede == "instagram" and item.eh_trial and not getattr(item, "_para_cortes", False)
         if trial:
             log.info("Linha %s: publicando como TRIAL REEL (só não seguidores)", item.linha)
@@ -67,6 +69,8 @@ def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
     Linha com Trial = sim: só o perfil principal (como trial). O @cortes vem depois,
     pelo veredito do teste (ver services/trials.py).
     """
+    if item.eh_imagem:  # carrossel/estático: só Instagram
+        redes = [r for r in redes if r in ("instagram", "instagram2")]
     if getattr(item, "_para_cortes", False):
         return [r for r in redes if r == "instagram2"]
     if item.eh_trial or item.cortes_dt:
@@ -83,7 +87,7 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
 
     antecipado=True: só programa nas redes PROGRAMAVEIS e mantém o Status 'Pendente'.
     """
-    video, temporario, sucesso = None, False, False
+    video, temporario, sucesso, hospedagem = None, False, False, None
     erros = []
     redes = redes_do_item(item, redes)
     redes_agora = [r for r in redes if r in PROGRAMAVEIS] if antecipado else redes
@@ -94,7 +98,12 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
         else:
             if not teste and not antecipado:
                 planilha.atualizar_status(item, Status.PROCESSANDO)
-            video, temporario = videos.obter_video(item)
+            if item.eh_imagem:
+                from services import imagens
+                hospedagem = imagens.Hospedagem()
+                video = [hospedagem.enviar(n, c) for n, c in imagens.obter(item.nome_arquivo)]
+            else:
+                video, temporario = videos.obter_video(item)
             for rede in pendentes:
                 try:
                     post_id = PUBLICADORES[rede](video, item, teste)
@@ -121,7 +130,11 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
             planilha.atualizar_status(item, Status.ERRO, f"{type(e).__name__}: {e}")
         return False
     finally:
-        if temporario:
+        if hospedagem:
+            hospedagem.apagar()
+        if item.eh_imagem:
+            pass
+        elif temporario:
             videos.finalizar(video, True)  # apaga o baixado do Drive
         elif sucesso and not teste and not antecipado and video and \
                 (getattr(item, "_para_cortes", False) or not (item.eh_trial or item.cortes_dt)):
@@ -243,6 +256,41 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
                 trials.marcar_cortes(linha_testes, "postado " + __import__("datetime").datetime.now().strftime("%d/%m %H:%M"))
         except Exception:
             log.exception("Linha %s: falha ao mandar para o @cortes", linha)
+
+
+def cmd_teste_imagens(_args) -> int:
+    """Prepara no Instagram (sem publicar) o próximo carrossel/estático Pendente: confere imagens e links."""
+    from services import imagens
+    from services.publishers.instagram import API, _checar, _esperar, contas_configuradas, token_atual
+    import requests
+    planilha = PlanilhaConteudos()
+    itens = [i for i in planilha.listar(Status.PENDENTE, Status.AGENDADO) if i.eh_imagem]
+    if not itens:
+        log.info("Nenhum carrossel/estático Pendente")
+        return 0
+    falhas = 0
+    for item in itens:
+        log.info("%s -> falta: %s", item, ", ".join(item.problemas) or "nada")
+    item = next((i for i in itens if not i.problemas), None)
+    if not item:
+        return 1
+    conta = contas_configuradas()["instagram"]
+    token = token_atual(conta)
+    hosp = imagens.Hospedagem()
+    try:
+        urls = [hosp.enviar(n, c) for n, c in imagens.obter(item.nome_arquivo)]
+        for url in urls:
+            cid = _checar(requests.post(f"{API}/{conta['ig_id']}/media", data={
+                "image_url": url, "is_carousel_item": "true" if len(urls) > 1 else "false",
+                "access_token": token}, timeout=120))["id"]
+            _esperar(cid, token)
+            log.info("Instagram aceitou %s (contêiner %s, NÃO publicado)", url.rsplit("/", 1)[-1], cid)
+    except Exception:
+        log.exception("Teste de imagens falhou")
+        falhas = 1
+    finally:
+        hosp.apagar()
+    return falhas
 
 
 def cmd_checar_metricas(_args) -> int:
@@ -503,6 +551,7 @@ def main() -> int:
     pd = sub.add_parser("diagnostico-upload", help="Testa o envio do vídeo sem publicar")
     pd.add_argument("--linha", type=int, required=True)
     pd.set_defaults(func=cmd_diagnostico_upload)
+    sub.add_parser("teste-imagens", help="Testa carrossel/estático sem publicar").set_defaults(func=cmd_teste_imagens)
     sub.add_parser("checar-metricas", help="Confere se o token lê as métricas").set_defaults(func=cmd_checar_metricas)
     sub.add_parser("ler-trials", help="Lê as métricas dos trial reels e dá o veredito").set_defaults(func=cmd_ler_trials)
     sub.add_parser("salvar-token", help="Grava no .env o token copiado da Meta").set_defaults(func=cmd_salvar_token)

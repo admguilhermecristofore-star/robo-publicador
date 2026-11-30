@@ -162,6 +162,11 @@ class Conteudo:
         return parse_data(self.guilherme_2)
 
     @property
+    def eh_imagem(self) -> bool:
+        """Carrossel ou estático (coluna tipo): imagens da pasta CALENDARIO."""
+        return _normalizar(self.tipo).startswith(("carross", "estatic", "imagem", "foto"))
+
+    @property
     def so_cortes(self) -> bool:
         """Data Postar vazia + data na coluna "Guilherme 2" = vai só para o @cortes, nessa data."""
         return self.data_postar_dt is None and self.cortes_dt is not None
@@ -182,6 +187,8 @@ class Conteudo:
     def drive_file_id(self) -> str | None:
         """ID do vídeo no Drive: pelo link da coluna "Link drive" ou, se lá tiver só o nome
         do arquivo, procurando no Drive por esse nome (ou pelo "Nome do Arquivo")."""
+        if self.eh_imagem:
+            return None
         link_id = extrair_id_drive(self.link_drive)
         if link_id:
             return link_id
@@ -204,6 +211,17 @@ class Conteudo:
     def problemas(self) -> list[str]:
         """O que impede a publicação desta linha (lista vazia = pode publicar)."""
         faltando = []
+        if self.eh_imagem:
+            from services import imagens
+            if "_n_imagens" not in self.__dict__:
+                self.__dict__["_n_imagens"] = imagens.contar(self.nome_arquivo)
+            if not self.__dict__["_n_imagens"]:
+                faltando.append(f"imagens de '{self.nome_arquivo}' (pasta CALENDARIO ou Google Drive)")
+            if not self.copy.strip() or self.copy.strip().startswith("#"):
+                faltando.append("Copy")
+            if self.data_postar_dt is None and not self.so_cortes:
+                faltando.append("Data Postar")
+            return faltando
         if not self.drive_file_id:
             from services.videos import encontrar_local
             if not self.nome_arquivo:
@@ -352,7 +370,7 @@ class PlanilhaConteudos:
 
         Usa o Link drive como identificador; se mudou de lugar, procura a nova posição.
         """
-        chave_campo = "link_drive" if conteudo.link_drive else "nome_arquivo"
+        chave_campo = "link_drive" if conteudo.link_drive and not conteudo.eh_imagem else "nome_arquivo"
         chave = getattr(conteudo, chave_campo)
         if not chave or chave_campo not in self._colunas:
             return conteudo.linha  # sem identificador confiável: usa a linha original

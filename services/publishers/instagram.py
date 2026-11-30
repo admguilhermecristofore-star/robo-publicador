@@ -190,6 +190,58 @@ def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: 
     return media_id
 
 
+def _esperar(container: str, token: str, espera_max_s: int = 300) -> None:
+    inicio = time.time()
+    while True:
+        st = _checar(requests.get(f"{API}/{container}", params={
+            "fields": "status_code,status", "access_token": token}, timeout=30))
+        if st.get("status_code") in (None, "FINISHED"):
+            return
+        if st.get("status_code") in ("ERROR", "EXPIRED"):
+            raise ErroInstagram(f"Instagram recusou a imagem: {st.get('status')}")
+        if time.time() - inicio > espera_max_s:
+            raise ErroInstagram("Tempo esgotado esperando o Instagram processar as imagens")
+        time.sleep(5)
+
+
+def publicar_imagens(urls: list[str], legenda: str, conta: dict) -> str:
+    """Estático (1 imagem) ou carrossel (2 a 10). As imagens precisam estar em link público (JPEG)."""
+    if not urls:
+        raise ErroInstagram("Nenhuma imagem para publicar")
+    if len(urls) > 10:
+        raise ErroInstagram(f"Carrossel com {len(urls)} imagens: o Instagram aceita no máximo 10")
+    token = token_atual(conta)
+    ig_id = conta["ig_id"]
+    legenda = (legenda or "").strip()[:LIMITE_LEGENDA]
+
+    if len(urls) == 1:
+        container = _checar(requests.post(f"{API}/{ig_id}/media", data={
+            "image_url": urls[0], "caption": legenda, "access_token": token}, timeout=120))["id"]
+    else:
+        filhos = []
+        for url in urls:
+            filho = _checar(requests.post(f"{API}/{ig_id}/media", data={
+                "image_url": url, "is_carousel_item": "true", "access_token": token}, timeout=120))["id"]
+            filhos.append(filho)
+        for filho in filhos:
+            _esperar(filho, token)
+        container = _checar(requests.post(f"{API}/{ig_id}/media", data={
+            "media_type": "CAROUSEL", "children": ",".join(filhos), "caption": legenda,
+            "access_token": token}, timeout=120))["id"]
+    log.info("Instagram (%s): contêiner %s com %s imagem(ns)", conta["rede"], container, len(urls))
+    _esperar(container, token)
+
+    media_id = _checar(requests.post(f"{API}/{ig_id}/media_publish", data={
+        "creation_id": container, "access_token": token}, timeout=60))["id"]
+    try:
+        link = _checar(requests.get(f"{API}/{media_id}", params={
+            "fields": "permalink", "access_token": token}, timeout=30)).get("permalink")
+    except ErroInstagram:
+        link = None
+    log.info("Instagram OK (%s): %s", conta["rede"], link or media_id)
+    return media_id
+
+
 # ---------------------------------------------------------------------------
 # Métricas (precisa da permissão instagram_manage_insights no token)
 # ---------------------------------------------------------------------------

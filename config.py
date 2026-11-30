@@ -15,6 +15,9 @@ TEMP_DIR.mkdir(exist_ok=True)
 # Pasta com os vídeos prontos para subir (o nome do arquivo vai na coluna "Nome do Arquivo")
 VIDEOS_DIR = Path(os.getenv("VIDEOS_DIR") or BASE_DIR.parent.parent / "videos")  # sistema -> bot_redes_sociais -> pasta principal
 (VIDEOS_DIR / "postados").mkdir(parents=True, exist_ok=True)
+# imagens de carrossel/estático (no PC: C:\Users\Usuario\Carrossel Forja\CALENDARIO)
+CALENDARIO_DIR = Path(os.getenv("CALENDARIO_DIR") or Path.home() / "Carrossel Forja" / "CALENDARIO")
+GITHUB_REPO = os.getenv("GITHUB_REPO", "admguilhermecristofore-star/robo-publicador")
 LOGS_DIR.mkdir(exist_ok=True)
 
 # Google
