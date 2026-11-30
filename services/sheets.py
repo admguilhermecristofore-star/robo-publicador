@@ -175,12 +175,25 @@ class Conteudo:
 
     @property
     def drive_file_id(self) -> str | None:
-        return extrair_id_drive(self.link_drive)
+        """ID do vídeo no Drive: pelo link da coluna "Link drive" ou, se lá tiver só o nome
+        do arquivo, procurando no Drive por esse nome (ou pelo "Nome do Arquivo")."""
+        link_id = extrair_id_drive(self.link_drive)
+        if link_id:
+            return link_id
+        if "_drive_id_nome" not in self.__dict__:
+            try:
+                from services import drive
+                self.__dict__["_drive_id_nome"] = drive.buscar_por_nome(self.link_drive, self.nome_arquivo)
+            except Exception as e:  # sem acesso ao Drive: segue como antes
+                log.warning("Busca no Drive pelo nome falhou: %s", e)
+                self.__dict__["_drive_id_nome"] = None
+        return self.__dict__["_drive_id_nome"]
 
     @property
     def chave(self) -> str:
         """Identificador único do vídeo (usado no registro anti-duplicação)."""
-        return self.drive_file_id or f"arquivo:{self.nome_arquivo.strip().lower()}"
+        # só o link explícito vira chave (estável); achado pelo nome continua "arquivo:<nome>"
+        return extrair_id_drive(self.link_drive) or f"arquivo:{self.nome_arquivo.strip().lower()}"
 
     @property
     def problemas(self) -> list[str]:

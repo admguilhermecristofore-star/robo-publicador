@@ -31,6 +31,43 @@ def obter_info(file_id: str) -> dict:
     ).execute()
 
 
+_cache_nomes: dict[str, str | None] = {}
+
+
+def buscar_por_nome(*nomes: str) -> str | None:
+    """Acha o vídeo no Drive pelo nome do arquivo (o mais recente, se houver repetidos).
+
+    Tenta cada nome na ordem; aceita com ou sem extensão (.mp4/.mov).
+    """
+    candidatos = []
+    for n in nomes:
+        n = (n or "").strip()
+        if not n or n.lower().startswith("http"):
+            continue
+        candidatos.append(n)
+        if "." not in n[-5:]:
+            candidatos += [n + ".mp4", n + ".mov"]
+    for nome in candidatos:
+        if nome in _cache_nomes:
+            if _cache_nomes[nome]:
+                return _cache_nomes[nome]
+            continue
+        seguro = nome.replace("\\", "\\\\").replace("'", "\\'")
+        resp = _drive().files().list(
+            q=f"name = '{seguro}' and trashed = false and mimeType contains 'video/'",
+            fields="files(id,name,modifiedTime)", orderBy="modifiedTime desc", pageSize=5,
+            supportsAllDrives=True, includeItemsFromAllDrives=True, corpora="allDrives",
+        ).execute()
+        arquivos = resp.get("files", [])
+        _cache_nomes[nome] = arquivos[0]["id"] if arquivos else None
+        if arquivos:
+            if len(arquivos) > 1:
+                log.warning("Mais de um vídeo no Drive com o nome '%s'; usando o mais recente", nome)
+            log.info("Vídeo achado no Drive pelo nome: %s", nome)
+            return arquivos[0]["id"]
+    return None
+
+
 def baixar_video(file_id: str, destino: Path | None = None) -> Path:
     """Baixa o arquivo do Drive e devolve o caminho local."""
     destino = destino or config.TEMP_DIR
