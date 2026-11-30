@@ -18,7 +18,7 @@ import config
 from services import videos
 from services import trials
 from services.publishers import instagram, tiktok, youtube
-from services.sheets import Conteudo, PlanilhaConteudos, Status
+from services.sheets import Conteudo, PlanilhaConteudos, Status, _normalizar as _n
 from utils import registro
 from utils.logger import configurar_logs
 
@@ -72,7 +72,9 @@ def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
     if item.eh_trial or item.cortes_dt:
         # trial: @cortes depende do veredito; data na coluna "Guilherme 2": @cortes sai nessa data
         return [r for r in redes if r != "instagram2"]
-    return [r for r in redes if r != "instagram2" or item.guilherme_2.strip()]
+    # "Guilherme 2" vazio ou "Não": fica só no principal
+    marcado = _n(item.guilherme_2) not in {"", "nao", "n", "-", "x nao", "false", "0"}
+    return [r for r in redes if r != "instagram2" or marcado]
 
 
 def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str], teste: bool,
@@ -208,9 +210,16 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
             break
         if registro.ja_publicado(item.chave, "instagram2"):
             continue
-        if not registro.ja_publicado(item.chave, "instagram"):
+        if item.so_cortes:
+            # Data Postar vazia + data na "Guilherme 2": só @cortes (precisa estar Pendente)
+            if item.status_norm not in {_n(Status.PENDENTE), _n(Status.AGENDADO)}:
+                continue
+            if item.problemas:
+                log.warning("Linha %s (só @cortes) ignorada — falta: %s", item.linha, ", ".join(item.problemas))
+                continue
+        elif not registro.ja_publicado(item.chave, "instagram"):
             continue  # só cuida do @cortes do que o próprio robô publicou na principal
-        if item.eh_trial:
+        elif item.eh_trial:
             v = vereditos.get(item.linha, "")
             if v not in (trials.VENCEU, trials.MEIO):
                 if v == trials.GANCHO:

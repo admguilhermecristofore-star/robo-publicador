@@ -162,6 +162,11 @@ class Conteudo:
         return parse_data(self.guilherme_2)
 
     @property
+    def so_cortes(self) -> bool:
+        """Data Postar vazia + data na coluna "Guilherme 2" = vai só para o @cortes, nessa data."""
+        return self.data_postar_dt is None and self.cortes_dt is not None
+
+    @property
     def eh_trial(self) -> bool:
         return _normalizar(self.trial) in {"sim", "s", "x", "trial", "teste", "true", "1"}
 
@@ -210,8 +215,8 @@ class Conteudo:
             # =AI() ainda não gerado ou com erro aparece vazio, "#ERROR!", "#N/A", "Carregando..."
             if not valor or valor.startswith("#") and len(valor) < 15 or valor.lower().startswith(("carregando", "loading", "=ai(")):
                 faltando.append(nome)
-        if self.data_postar_dt is None:
-            faltando.append("Data Postar")
+        if self.data_postar_dt is None and not self.so_cortes:
+            faltando.append("Data Postar (ou data na coluna Guilherme 2 para postar só no @cortes)")
         return faltando
 
     def __str__(self) -> str:
@@ -296,6 +301,8 @@ class PlanilhaConteudos:
         agora = agora or datetime.now(TZ)
         prontos = []
         for c in self.listar(Status.PENDENTE, Status.AGENDADO):
+            if c.so_cortes:
+                continue  # só @cortes: sai pela data da coluna "Guilherme 2"
             data = c.data_postar_dt
             if data is not None and data > agora:
                 continue
@@ -329,7 +336,7 @@ class PlanilhaConteudos:
         agora = agora or datetime.now(TZ)
         limite = agora + timedelta(hours=horas)
         itens = [c for c in self.listar(Status.PENDENTE, Status.AGENDADO)
-                 if not c.problemas and agora < c.data_postar_dt <= limite]
+                 if c.data_postar_dt and not c.problemas and agora < c.data_postar_dt <= limite]
         return sorted(itens, key=lambda c: c.data_postar_dt)
 
     @_com_retry()
