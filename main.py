@@ -43,6 +43,13 @@ def _instagram(rede):
         trial = rede == "instagram" and item.eh_trial and not getattr(item, "_para_cortes", False)
         if trial:
             log.info("Linha %s: publicando como TRIAL REEL (só não seguidores)", item.linha)
+            from services import imagens
+            hosp = imagens.Hospedagem()
+            try:
+                url = hosp.enviar(video.name, video.read_bytes())
+                return instagram.publicar_reel(video, item.copy, conta, trial=True, video_url=url)
+            finally:
+                hosp.apagar()
         return instagram.publicar_reel(video, item.copy, conta, trial=trial)
     return publicar
 
@@ -256,6 +263,33 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
                 trials.marcar_cortes(linha_testes, "postado " + __import__("datetime").datetime.now().strftime("%d/%m %H:%M"))
         except Exception:
             log.exception("Linha %s: falha ao mandar para o @cortes", linha)
+
+
+def cmd_teste_trial(args) -> int:
+    """Cria (sem publicar) o contêiner de trial de uma linha, por link público. Confere se o Instagram aceita."""
+    from services import imagens
+    from services.publishers.instagram import contas_configuradas, criar_container_trial
+    planilha = PlanilhaConteudos()
+    item = planilha.obter(args.linha) if args.linha else next(
+        (i for i in reversed(planilha.listar()) if i.eh_trial and not i.eh_imagem and i.drive_file_id), None)
+    if not item:
+        log.error("Nenhuma linha de trial com vídeo achada")
+        return 1
+    log.info("Teste de trial com %s", item)
+    video, temporario = videos.obter_video(item)
+    hosp = imagens.Hospedagem()
+    try:
+        url = hosp.enviar(video.name, video.read_bytes())
+        cid = criar_container_trial(url, item.copy, contas_configuradas()["instagram"])
+        log.info("OK: Instagram processou o trial (contêiner %s), NÃO publicado", cid)
+        return 0
+    except Exception:
+        log.exception("Teste de trial falhou")
+        return 1
+    finally:
+        hosp.apagar()
+        if temporario:
+            videos.finalizar(video, True)
 
 
 def cmd_teste_imagens(_args) -> int:
@@ -551,6 +585,9 @@ def main() -> int:
     pd = sub.add_parser("diagnostico-upload", help="Testa o envio do vídeo sem publicar")
     pd.add_argument("--linha", type=int, required=True)
     pd.set_defaults(func=cmd_diagnostico_upload)
+    pt = sub.add_parser("teste-trial", help="Testa o trial por link sem publicar")
+    pt.add_argument("--linha", type=int)
+    pt.set_defaults(func=cmd_teste_trial)
     sub.add_parser("teste-imagens", help="Testa carrossel/estático sem publicar").set_defaults(func=cmd_teste_imagens)
     sub.add_parser("checar-metricas", help="Confere se o token lê as métricas").set_defaults(func=cmd_checar_metricas)
     sub.add_parser("ler-trials", help="Lê as métricas dos trial reels e dá o veredito").set_defaults(func=cmd_ler_trials)

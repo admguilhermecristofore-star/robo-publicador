@@ -9,7 +9,7 @@ on:
         description: "O que rodar"
         type: choice
         default: publicar
-        options: [publicar, fila, contas, ler-trials, teste-imagens]
+        options: [publicar, fila, contas, ler-trials, teste-imagens, teste-trial]
 
 concurrency:
   group: robo-publicador
@@ -55,6 +55,6 @@ jobs:
           COMANDO: ${{ github.event_name == 'schedule' && 'publicar' || inputs.comando }}
         run: |
           case "$COMANDO" in
-            publicar|contas|ler-trials|teste-imagens) python main.py "$COMANDO" ;;
+            publicar|contas|ler-trials|teste-imagens|teste-trial) python main.py "$COMANDO" ;;
             *) python -m services.sheets ;;
           esac
