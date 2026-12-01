@@ -29,10 +29,10 @@ jobs:
       SPREADSHEET_ID: ${{ vars.SPREADSHEET_ID }}
       SHEET_NAME: Conteúdos
       TIMEZONE: America/Sao_Paulo
-      REDES_ATIVAS: ${{ vars.REDES_ATIVAS || 'instagram,instagram2' }}
+      REDES_ATIVAS: ${{ vars.REDES_ATIVAS || 'instagram,instagram2,youtube' }}
       YOUTUBE_PRIVACY: private
       MAX_POR_EXECUCAO: "5"
-      YOUTUBE_ANTECEDENCIA_HORAS: "24"
+      YOUTUBE_ANTECEDENCIA_HORAS: "0"  # app sem auditoria: sobe privado na hora do post
       ATRASO_MAX_HORAS: "12"
       META_API_VERSION: v23.0
       META_BUSINESS_ID: ${{ vars.META_BUSINESS_ID }}

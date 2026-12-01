@@ -78,6 +78,8 @@ def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
     """
     if item.eh_imagem:  # carrossel/estático: só Instagram
         redes = [r for r in redes if r in ("instagram", "instagram2")]
+    if item.eh_trial or getattr(item, "_para_cortes", False):  # teste e @cortes não vão para o YouTube
+        redes = [r for r in redes if r != "youtube"]
     if getattr(item, "_para_cortes", False):
         return [r for r in redes if r == "instagram2"]
     if item.eh_trial or item.cortes_dt:
@@ -88,6 +90,9 @@ def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
     return [r for r in redes if r != "instagram2" or marcado]
 
 
+_COTA_YT_ESGOTADA = False
+
+
 def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str], teste: bool,
                    antecipado: bool = False) -> bool:
     """Publica a linha nas redes indicadas.
@@ -95,7 +100,7 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
     antecipado=True: só programa nas redes PROGRAMAVEIS e mantém o Status 'Pendente'.
     """
     video, temporario, sucesso, hospedagem = None, False, False, None
-    erros = []
+    erros, avisos = [], []
     redes = redes_do_item(item, redes)
     redes_agora = [r for r in redes if r in PROGRAMAVEIS] if antecipado else redes
     try:
@@ -112,6 +117,9 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
             else:
                 video, temporario = videos.obter_video(item)
             for rede in pendentes:
+                if rede == "youtube" and _COTA_YT_ESGOTADA:
+                    avisos.append("youtube: cota do dia esgotada, não enviado")
+                    continue
                 try:
                     post_id = PUBLICADORES[rede](video, item, teste)
                     if not teste:
@@ -120,14 +128,20 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
                             trials.registrar(item, post_id)
                 except Exception as e:
                     log.exception("Linha %s: falha no %s", item.linha, rede)
-                    erros.append(f"{rede}: {e}")
+                    if rede == "youtube":  # YouTube é extra: não trava o Status do Instagram
+                        if "Cota" in str(e):
+                            globals()["_COTA_YT_ESGOTADA"] = True
+                        avisos.append(f"youtube: {e}")
+                    else:
+                        erros.append(f"{rede}: {e}")
 
         if not teste:
             if erros:
                 planilha.atualizar_status(item, Status.ERRO, " | ".join(erros))
             elif not antecipado:
                 em_teste = item.eh_trial and not getattr(item, "_para_cortes", False)
-                planilha.atualizar_status(item, Status.EM_TESTE if em_teste else Status.POSTADO)
+                planilha.atualizar_status(item, Status.EM_TESTE if em_teste else Status.POSTADO,
+                                          " | ".join(avisos) or None)
         sucesso = not erros
         return sucesso
 
