@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 
 EXT = (".jpg", ".jpeg", ".png")
 RAMO = "midia"
+LIMITE_API = 25 * 1024 * 1024   # acima disso a API de conteúdo do GitHub recusa (422)
+LIMITE_GIT = 95 * 1024 * 1024   # o GitHub não aceita arquivo acima de 100 MB
 
 
 @dataclass
@@ -179,6 +181,8 @@ class Hospedagem:
     def enviar(self, nome: str, conteudo: bytes) -> str:
         seguro = re.sub(r"[^A-Za-z0-9._-]+", "_", nome)
         caminho = f"tmp/{uuid.uuid4().hex[:12]}/{seguro}"
+        if len(conteudo) > LIMITE_API:  # API do GitHub recusa arquivos grandes: vai por git push
+            return self._enviar_git(caminho, conteudo)
         r = requests.put(f"{self.api}/contents/{caminho}", headers=self.h, timeout=60, json={
             "message": f"imagem temporária {seguro}", "branch": RAMO,
             "content": base64.b64encode(conteudo).decode()})
@@ -192,7 +196,50 @@ class Hospedagem:
             time.sleep(5)
         return url
 
+    def _url(self, caminho: str) -> str:
+        url = f"https://raw.githubusercontent.com/{self.repo}/{RAMO}/{caminho}"
+        for _ in range(12):  # espera o link responder
+            if requests.head(url, timeout=30).status_code == 200:
+                break
+            time.sleep(5)
+        return url
+
+    def _enviar_git(self, caminho: str, conteudo: bytes) -> str:
+        import subprocess
+        import tempfile
+        if len(conteudo) > LIMITE_GIT:
+            raise RuntimeError(f"Vídeo com {len(conteudo) / 1048576:.0f} MB: o limite é 95 MB. Comprima o vídeo.")
+        with tempfile.TemporaryDirectory() as pasta:
+            destino = Path(pasta) / caminho
+            destino.parent.mkdir(parents=True)
+            destino.write_bytes(conteudo)
+            remoto = f"https://x-access-token:{self.token}@github.com/{self.repo}.git"
+            for cmd in (["git", "init", "-q", "-b", RAMO],
+                        ["git", "-c", "user.name=robo", "-c", "user.email=robo@users.noreply.github.com",
+                         "add", "."],
+                        ["git", "-c", "user.name=robo", "-c", "user.email=robo@users.noreply.github.com",
+                         "commit", "-q", "-m", "vídeo temporário"],
+                        ["git", "push", "-q", "--force", remoto, RAMO]):
+                r = subprocess.run(cmd, cwd=pasta, capture_output=True, text=True)
+                if r.returncode:
+                    erro = (r.stderr or r.stdout).replace(self.token, "***")[:300]
+                    raise RuntimeError(f"Falha ao subir o vídeo por git: {erro}")
+        self.via_git = True
+        log.info("Vídeo grande (%.0f MB) enviado por git para o link temporário", len(conteudo) / 1048576)
+        return self._url(caminho)
+
     def apagar(self):
+        if getattr(self, "via_git", False):  # troca o ramo por um vazio (apaga o vídeo)
+            import subprocess
+            import tempfile
+            with tempfile.TemporaryDirectory() as pasta:
+                remoto = f"https://x-access-token:{self.token}@github.com/{self.repo}.git"
+                for cmd in (["git", "init", "-q", "-b", RAMO],
+                            ["git", "-c", "user.name=robo", "-c", "user.email=robo@users.noreply.github.com",
+                             "commit", "-q", "--allow-empty", "-m", "limpa mídia temporária"],
+                            ["git", "push", "-q", "--force", remoto, RAMO]):
+                    subprocess.run(cmd, cwd=pasta, capture_output=True, text=True)
+            self.via_git = False
         for caminho, sha in self.enviados:
             try:
                 requests.delete(f"{self.api}/contents/{caminho}", headers=self.h, timeout=60, json={
