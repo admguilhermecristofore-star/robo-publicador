@@ -120,24 +120,25 @@ def descobrir_contas(token: str, business_id: str) -> list[dict]:
 # Publicação
 # ---------------------------------------------------------------------------
 def criar_container_trial(video_url: str, legenda: str, conta: dict, compartilhar_no_feed: bool = True,
-                          espera_max_s: int = 1500) -> str:
-    """Cria (sem publicar) o contêiner do trial reel a partir de um link público e espera processar."""
+                          espera_max_s: int = 1500, trial: bool = True) -> str:
+    """Cria (sem publicar) o contêiner do Reel (trial ou normal) a partir de um link público e espera processar."""
     if not video_url:
-        raise ErroInstagram("Trial precisa do vídeo em link público (video_url)")
+        raise ErroInstagram("Envio por link precisa do vídeo em link público (video_url)")
     token = token_atual(conta)
-    dados = _checar(requests.post(f"{API}/{conta['ig_id']}/media", data={
-        "media_type": "REELS", "video_url": video_url, "caption": (legenda or "").strip()[:LIMITE_LEGENDA],
-        "share_to_feed": "true" if compartilhar_no_feed else "false",
-        "trial_params": json.dumps({"graduation_strategy": "MANUAL"}), "access_token": token}, timeout=120))
-    container = dados["id"]
-    log.info("Instagram (%s): contêiner TRIAL %s criado por link, processando...", conta["rede"], container)
+    dados = {"media_type": "REELS", "video_url": video_url, "caption": (legenda or "").strip()[:LIMITE_LEGENDA],
+             "share_to_feed": "true" if compartilhar_no_feed else "false", "access_token": token}
+    if trial:
+        dados["trial_params"] = json.dumps({"graduation_strategy": "MANUAL"})
+    container = _checar(requests.post(f"{API}/{conta['ig_id']}/media", data=dados, timeout=120))["id"]
+    log.info("Instagram (%s): contêiner %s%s criado por link, processando...", conta["rede"],
+             "TRIAL " if trial else "", container)
     _esperar(container, token, espera_max_s)
     return container
 
 
-def _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s) -> str:
+def _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial: bool = True) -> str:
     token = token_atual(conta)
-    container = criar_container_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s)
+    container = criar_container_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial=trial)
     media_id = _checar(requests.post(f"{API}/{conta['ig_id']}/media_publish", data={
         "creation_id": container, "access_token": token}, timeout=60))["id"]
     try:
@@ -145,7 +146,7 @@ def _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_
             "fields": "permalink,is_shared_to_feed,media_product_type", "access_token": token}, timeout=30))
     except ErroInstagram:
         info = {}
-    log.info("Instagram TRIAL OK (%s): %s %s", conta["rede"], info.get("permalink") or media_id,
+    log.info("Instagram OK por link (%s): %s %s", conta["rede"], info.get("permalink") or media_id,
              {k: v for k, v in info.items() if k != "permalink" and k != "id"})
     return media_id
 
@@ -165,6 +166,8 @@ def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: 
         # 24/11/2026: com envio por arquivo (resumable) o Instagram ignorou o trial_params e
         # publicou como Reel normal. Trial só vai por link público (video_url).
         return _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s)
+    if video_url:  # vídeo grande: por link é mais confiável que o envio direto do arquivo
+        return _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial=False)
 
     # 1. contêiner
     campos = {
