@@ -64,10 +64,11 @@ COLUNAS = {
     "ano": "Ano",
     "guilherme_2": "Guilherme 2",
     "link_drive": "Link drive",
+    "status_cortes": "Status Cortes",  # opcional: status só do @cortes (coluna S)
     "trial": "Trial",  # opcional: "sim" = publica como trial reel no perfil principal
 }
 OBRIGATORIAS = {"copy", "titulo", "tags", "data_postar", "status", "link_drive"}
-EDITAVEIS = {"status"}  # protege as fórmulas =AI() e as colunas da equipe
+EDITAVEIS = {"status", "status_cortes"}  # protege as fórmulas =AI() e as colunas da equipe
 
 
 class Status:
@@ -155,6 +156,7 @@ class Conteudo:
     guilherme_2: str = ""
     link_drive: str = ""
     trial: str = ""
+    status_cortes: str = ""
 
     @property
     def cortes_dt(self) -> datetime | None:
@@ -429,11 +431,18 @@ class PlanilhaConteudos:
                     setattr(conteudo, campo, valor)
             log.info("Linha %s atualizada: %s", linha, ", ".join(campos))
 
-    def atualizar_status(self, conteudo: Conteudo | int, status: str, mensagem: str | None = None) -> None:
-        """Muda o Status. Em caso de erro, grava a mensagem como NOTA na célula (passe o mouse para ver)."""
-        self.atualizar(conteudo, status=status)
+    @property
+    def tem_status_cortes(self) -> bool:
+        if not self._colunas:
+            self._mapear_colunas(self.ws.row_values(1))
+        return "status_cortes" in self._colunas
+
+    def atualizar_status(self, conteudo: Conteudo | int, status: str, mensagem: str | None = None,
+                         campo: str = "status") -> None:
+        """Muda o Status (ou o Status Cortes). Mensagem vira NOTA na célula (passe o mouse para ver)."""
+        self.atualizar(conteudo, **{campo: status})
         linha = conteudo.linha if isinstance(conteudo, Conteudo) else conteudo
-        celula = rowcol_to_a1(linha, self._colunas["status"])
+        celula = rowcol_to_a1(linha, self._colunas[campo])
         try:
             if mensagem:
                 carimbo = datetime.now(TZ).strftime("%d/%m/%Y %H:%M")

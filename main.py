@@ -109,7 +109,10 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
             log.info("Linha %s: já publicada em %s", item.linha, ", ".join(redes_agora))
         else:
             if not teste and not antecipado:
-                planilha.atualizar_status(item, Status.PROCESSANDO)
+                if getattr(item, "_para_cortes", False) and planilha.tem_status_cortes:
+                    planilha.atualizar_status(item, Status.PROCESSANDO, None, campo="status_cortes")
+                else:
+                    planilha.atualizar_status(item, Status.PROCESSANDO)
             if item.eh_imagem:
                 from services import imagens
                 hospedagem = imagens.Hospedagem()
@@ -135,7 +138,13 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
                     else:
                         erros.append(f"{rede}: {e}")
 
-        if not teste:
+        so_cortes_agora = getattr(item, "_para_cortes", False) and planilha.tem_status_cortes
+        if not teste and so_cortes_agora:  # @cortes tem coluna própria: não mexe no Status do principal
+            if erros:
+                planilha.atualizar_status(item, Status.ERRO, " | ".join(erros), campo="status_cortes")
+            else:
+                planilha.atualizar_status(item, Status.POSTADO, None, campo="status_cortes")
+        elif not teste:
             if erros:
                 planilha.atualizar_status(item, Status.ERRO, " | ".join(erros))
             elif not antecipado:
@@ -148,7 +157,8 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
     except Exception as e:
         log.exception("Linha %s falhou", item.linha)
         if not teste:
-            planilha.atualizar_status(item, Status.ERRO, f"{type(e).__name__}: {e}")
+            campo = "status_cortes" if getattr(item, "_para_cortes", False) and planilha.tem_status_cortes else "status"
+            planilha.atualizar_status(item, Status.ERRO, f"{type(e).__name__}: {e}", campo=campo)
         return False
     finally:
         if hospedagem:
@@ -244,15 +254,19 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
             break
         if registro.ja_publicado(item.chave, "instagram2"):
             continue
+        pend = {_n(Status.PENDENTE), _n(Status.AGENDADO)}
+        sc = _n(item.status_cortes)
+        if sc and sc not in pend:
+            continue  # Status Cortes: postado, erro, manual... (só "Pendente" ou vazio seguem)
         if item.so_cortes:
-            # Data Postar vazia + data na "Guilherme 2": só @cortes (precisa estar Pendente)
-            if item.status_norm not in {_n(Status.PENDENTE), _n(Status.AGENDADO)}:
+            # Data Postar vazia + data na "Guilherme 2": só @cortes
+            if not sc and item.status_norm not in pend:
                 continue
             if item.problemas:
                 log.warning("Linha %s (só @cortes) ignorada — falta: %s", item.linha, ", ".join(item.problemas))
                 continue
-        elif not registro.ja_publicado(item.chave, "instagram"):
-            continue  # só cuida do @cortes do que o próprio robô publicou na principal
+        elif not sc and not registro.ja_publicado(item.chave, "instagram"):
+            continue  # Status Cortes vazio: só segue o que o próprio robô publicou na principal
         elif item.eh_trial:
             v = vereditos.get(item.linha, "")
             if v not in (trials.VENCEU, trials.MEIO):
