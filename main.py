@@ -27,8 +27,8 @@ log = logging.getLogger("robo")
 
 def _youtube(video, item, teste):
     if teste:
-        return youtube.publicar_short(video, item.titulo, item.copy, item.tags, privacidade="private")
-    return youtube.publicar_short(video, item.titulo, item.copy, item.tags, publicar_em=item.data_postar_dt)
+        return youtube.publicar_short(video, item.titulo_ok, item.legenda, item.tags, privacidade="private")
+    return youtube.publicar_short(video, item.titulo_ok, item.legenda, item.tags, publicar_em=item.data_postar_dt)
 
 
 def _instagram(rede):
@@ -39,7 +39,7 @@ def _instagram(rede):
         if teste:
             log.warning("Instagram não tem modo privado: o --teste PUBLICA de verdade no perfil")
         if item.eh_imagem:  # carrossel/estático: "video" aqui é a lista de links das imagens
-            return instagram.publicar_imagens(video, item.copy, conta)
+            return instagram.publicar_imagens(video, item.legenda, conta)
         trial = rede == "instagram" and item.eh_trial and not getattr(item, "_para_cortes", False)
         if trial:
             log.info("Linha %s: publicando como TRIAL REEL (só não seguidores)", item.linha)
@@ -47,16 +47,16 @@ def _instagram(rede):
             hosp = imagens.Hospedagem()
             try:
                 url = hosp.enviar(video.name, video.read_bytes())
-                return instagram.publicar_reel(video, item.copy, conta, trial=True, video_url=url)
+                return instagram.publicar_reel(video, item.legenda, conta, trial=True, video_url=url)
             finally:
                 hosp.apagar()
-        return instagram.publicar_reel(video, item.copy, conta, trial=trial)
+        return instagram.publicar_reel(video, item.legenda, conta, trial=trial)
     return publicar
 
 
 def _tiktok(video, item, teste):
     # sem auditoria o TikTok só aceita privado; no --teste força privado sempre
-    return tiktok.publicar_video(video, item.copy, privacidade="SELF_ONLY" if teste else None)
+    return tiktok.publicar_video(video, item.legenda, privacidade="SELF_ONLY" if teste else None)
 
 
 # rede -> função (caminho_video, item, teste) -> ID do post
@@ -294,7 +294,7 @@ def cmd_teste_trial(args) -> int:
     hosp = imagens.Hospedagem()
     try:
         url = hosp.enviar(video.name, video.read_bytes())
-        cid = criar_container_trial(url, item.copy, contas_configuradas()["instagram"])
+        cid = criar_container_trial(url, item.legenda, contas_configuradas()["instagram"])
         log.info("OK: Instagram processou o trial (contêiner %s), NÃO publicado", cid)
         return 0
     except Exception:

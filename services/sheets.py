@@ -207,6 +207,24 @@ class Conteudo:
         # só o link explícito vira chave (estável); achado pelo nome continua "arquivo:<nome>"
         return extrair_id_drive(self.link_drive) or f"arquivo:{self.nome_arquivo.strip().lower()}"
 
+    @staticmethod
+    def _valido(valor: str) -> bool:
+        v = (valor or "").strip()
+        # vazio, "ok", =AI() ainda não gerado ou com erro ("#ERROR!", "#N/A", "Carregando...")
+        return not (len(v) < 10 or v.startswith("#") and len(v) < 15
+                    or v.lower().startswith(("carregando", "loading", "=ai(")))
+
+    @property
+    def legenda(self) -> str:
+        """Copy da coluna D; se vazia (ou só "ok"), a legenda padrão."""
+        import config
+        return self.copy.strip() if self._valido(self.copy) else config.LEGENDA_PADRAO
+
+    @property
+    def titulo_ok(self) -> str:
+        t = self.titulo.strip()
+        return t if len(t) >= 4 and not t.startswith("#") else re.sub(r"\.(mp4|mov)$", "", self.nome_arquivo.strip(), flags=re.I)
+
     @property
     def problemas(self) -> list[str]:
         """O que impede a publicação desta linha (lista vazia = pode publicar)."""
@@ -217,8 +235,6 @@ class Conteudo:
                 self.__dict__["_n_imagens"] = imagens.contar(self.nome_arquivo)
             if not self.__dict__["_n_imagens"]:
                 faltando.append(f"imagens de '{self.nome_arquivo}' (pasta CALENDARIO ou Google Drive)")
-            if not self.copy.strip() or self.copy.strip().startswith("#"):
-                faltando.append("Copy")
             if self.data_postar_dt is None and not self.so_cortes:
                 faltando.append("Data Postar")
             return faltando
@@ -228,11 +244,6 @@ class Conteudo:
                 faltando.append("Nome do Arquivo (ou Link drive)")
             elif not encontrar_local(self.nome_arquivo):
                 faltando.append(f"vídeo '{self.nome_arquivo}' na pasta videos")
-        for campo, nome in (("copy", "Copy"), ("titulo", "Título"), ("tags", "Tags")):
-            valor = getattr(self, campo).strip()
-            # =AI() ainda não gerado ou com erro aparece vazio, "#ERROR!", "#N/A", "Carregando..."
-            if not valor or valor.startswith("#") and len(valor) < 15 or valor.lower().startswith(("carregando", "loading", "=ai(")):
-                faltando.append(nome)
         if self.data_postar_dt is None and not self.so_cortes:
             faltando.append("Data Postar (ou data na coluna Guilherme 2 para postar só no @cortes)")
         return faltando

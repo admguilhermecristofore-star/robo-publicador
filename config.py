@@ -17,6 +17,14 @@ VIDEOS_DIR = Path(os.getenv("VIDEOS_DIR") or BASE_DIR.parent.parent / "videos") 
 (VIDEOS_DIR / "postados").mkdir(parents=True, exist_ok=True)
 # imagens de carrossel/estático (no PC: C:\Users\Usuario\Carrossel Forja\CALENDARIO)
 CALENDARIO_DIR = Path(os.getenv("CALENDARIO_DIR") or Path.home() / "Carrossel Forja" / "CALENDARIO")
+# legenda usada quando a coluna D (Descrição/Copy) está vazia ou só com "ok"
+LEGENDA_PADRAO = os.getenv("LEGENDA_PADRAO") or (
+    "O caos custa caro. E quem paga a conta é sempre o dono.\n\n"
+    "Gestão, liderança e vendas para quem quer uma empresa que funcione sem depender de você o tempo todo.\n\n"
+    "Salve este vídeo e mande para quem precisa ouvir isso.\n"
+    "Siga @guilhermecristoforeofc\n\n"
+    "#gestao #lideranca #empreendedorismo #donodeempresa #gestaodepessoas"
+)
 GITHUB_REPO = os.getenv("GITHUB_REPO", "admguilhermecristofore-star/robo-publicador")
 LOGS_DIR.mkdir(exist_ok=True)
 
