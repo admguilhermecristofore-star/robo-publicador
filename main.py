@@ -50,15 +50,14 @@ def _instagram(rede):
                 return instagram.publicar_reel(video, item.legenda, conta, trial=True, video_url=url)
             finally:
                 hosp.apagar()
-        if video.stat().st_size > 20 * 1024 * 1024:  # vídeo grande: envio direto falha ("ProcessingFailedError")
-            from services import imagens
-            hosp = imagens.Hospedagem()
-            try:
-                url = hosp.enviar(video.name, video.read_bytes())
-                return instagram.publicar_reel(video, item.legenda, conta, video_url=url)
-            finally:
-                hosp.apagar()
-        return instagram.publicar_reel(video, item.legenda, conta, trial=trial)
+        # reels sempre por link: o envio direto (rupload) passou a falhar com "ProcessingFailedError"
+        from services import imagens
+        hosp = imagens.Hospedagem()
+        try:
+            url = hosp.enviar(video.name, video.read_bytes())
+            return instagram.publicar_reel(video, item.legenda, conta, video_url=url)
+        finally:
+            hosp.apagar()
     return publicar
 
 

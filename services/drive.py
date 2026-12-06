@@ -24,11 +24,26 @@ def _drive():
     return _servico
 
 
+def _resetar():
+    global _servico
+    _servico = None
+
+
 def obter_info(file_id: str) -> dict:
-    """Nome, tipo e tamanho do arquivo (também confirma que o robô tem acesso)."""
-    return _drive().files().get(
-        fileId=file_id, fields="id,name,mimeType,size", supportsAllDrives=True
-    ).execute()
+    """Nome, tipo e tamanho do arquivo (também confirma que o robô tem acesso).
+
+    Reconecta se a conexão caiu (BrokenPipe depois de longas esperas no Instagram).
+    """
+    for tentativa in range(3):
+        try:
+            return _drive().files().get(
+                fileId=file_id, fields="id,name,mimeType,size", supportsAllDrives=True
+            ).execute()
+        except (BrokenPipeError, ConnectionError, OSError) as e:
+            if tentativa == 2:
+                raise
+            log.warning("Conexão com o Drive caiu (%s); reconectando", e)
+            _resetar()
 
 
 _cache_nomes: dict[str, str | None] = {}
@@ -80,6 +95,7 @@ def baixar_video(file_id: str, destino: Path | None = None) -> Path:
     tamanho_mb = int(info.get("size", 0)) / 1_048_576
     log.info("Baixando '%s' (%.1f MB)...", info["name"], tamanho_mb)
 
+    _resetar()  # conexão nova para o download
     request = _drive().files().get_media(fileId=file_id, supportsAllDrives=True)
     with io.FileIO(caminho, "wb") as arquivo:
         downloader = MediaIoBaseDownload(arquivo, request, chunksize=10 * 1024 * 1024)
