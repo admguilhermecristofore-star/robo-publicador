@@ -182,6 +182,49 @@ def ler(conta: dict | None = None) -> list[dict]:
     return resumo
 
 
+def _nome(v: str) -> str:
+    import re
+    v = (v or "").strip().lower()
+    v = v[len("arquivo:"):] if v.startswith("arquivo:") else v
+    return re.sub(r"\.(mp4|mov)$", "", v.split("\\")[-1].split("/")[-1]).strip()
+
+
+def corrigir_linhas(itens) -> int:
+    """A aba Conteúdos é reordenada (filtro/ordenar por data), e o número da linha guardado
+    na aba Testes passa a apontar para outro conteúdo. Aqui cada teste é achado de novo pelo
+    nome do vídeo (ou chave do Drive) e a coluna "Linha" é corrigida.
+    Teste cujo vídeo não existe mais na planilha recebe aviso na coluna @cortes (o robô para de tentar).
+    """
+    por_linha = {i.linha: i for i in itens}
+    por_nome: dict[str, list] = {}
+    for i in itens:
+        for k in {_nome(i.nome_arquivo), i.chave, _nome(i.chave)}:
+            if k:
+                por_nome.setdefault(k, []).append(i)
+    ws = _aba()
+    corrigidas = 0
+    for n, r in enumerate(ws.get_all_values()[1:], start=2):
+        r = r + [""] * (len(CABECALHO) - len(r))
+        if r[C["@cortes"]].strip() or not r[C["Linha"]].strip().isdigit():
+            continue
+        video, linha = r[C["Vídeo"]].strip(), int(r[C["Linha"]])
+        atual = por_linha.get(linha)
+        if atual and video in {atual.nome_arquivo.strip(), atual.chave} | ({_nome(atual.nome_arquivo)} - {""}) \
+                or atual and _nome(video) and _nome(video) == _nome(atual.nome_arquivo):
+            continue
+        cands = por_nome.get(_nome(video)) or por_nome.get(video) or []
+        if cands:
+            cands = sorted(cands, key=lambda i: (not i.eh_trial, abs(i.linha - linha)))
+            nova = cands[0].linha
+            ws.update_acell(rowcol_to_a1(n, C["Linha"] + 1), nova)
+            log.warning("Testes: '%s' mudou da linha %s para a %s da aba Conteúdos", video, linha, nova)
+            corrigidas += 1
+        else:
+            ws.update_acell(rowcol_to_a1(n, C["@cortes"] + 1), "vídeo não achado na planilha")
+            log.warning("Testes: '%s' (linha %s) não está mais na aba Conteúdos", video, linha)
+    return corrigidas
+
+
 def pendentes_para_cortes() -> list[tuple[int, int]]:
     """[(linha_testes, linha_conteudos)] que devem ir para o @cortes agora.
 

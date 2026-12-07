@@ -287,6 +287,10 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
     if "instagram" not in redes:
         return
     try:
+        trials.corrigir_linhas(planilha.listar())
+    except Exception:
+        log.exception("Falha ao conferir as linhas da aba Testes")
+    try:
         trials.ler()
     except Exception:
         log.exception("Falha ao ler os trials (a publicação continua)")
