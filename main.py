@@ -330,17 +330,30 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
             if item.eh_trial:
                 trials.marcar_cortes_por_linha(item.linha, "postado " + __import__("datetime").datetime.now().strftime("%d/%m %H:%M"))
 
-    # 2) trials sem data na coluna "Guilherme 2": segue o veredito
-    for linha_testes, linha in trials.pendentes_para_cortes()[: config.MAX_POR_EXECUCAO]:
+    # 2) trials sem data na coluna "Guilherme 2": o veredito mandou para o @cortes.
+    #    Em vez de postar na hora (vários de uma vez), encaixa no próximo horário livre da grade.
+    pend = trials.pendentes_para_cortes()
+    if not pend:
+        return
+    from datetime import datetime, timedelta
+    from services.sheets import TZ
+    todos = planilha.listar()
+    ocupadas = {c.cortes_dt.strftime("%Y-%m-%d %H") for c in todos if c.cortes_dt}
+    hora = datetime.now(TZ).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    for linha_testes, linha in pend:
         try:
             item = planilha.obter(linha)
             if item.cortes_dt:
                 continue  # tem data própria, tratado acima
-            item._para_cortes = True
-            if publicar_linha(planilha, item, ["instagram2"], teste=False):
-                trials.marcar_cortes(linha_testes, "postado " + __import__("datetime").datetime.now().strftime("%d/%m %H:%M"))
+            while hora.strftime("%Y-%m-%d %H") in ocupadas or not (8 <= hora.hour <= 22):
+                hora += timedelta(hours=1)
+            txt = hora.strftime("%d/%m/%Y %H:%M:%S")
+            planilha.atualizar(item, guilherme_2=txt, status_cortes=Status.PENDENTE)
+            ocupadas.add(hora.strftime("%Y-%m-%d %H"))
+            trials.marcar_cortes(linha_testes, "programado " + hora.strftime("%d/%m %H:%M"))
+            log.info("Linha %s (trial, veredito -> @cortes) encaixada no @cortes em %s", linha, txt)
         except Exception:
-            log.exception("Linha %s: falha ao mandar para o @cortes", linha)
+            log.exception("Linha %s: falha ao programar no @cortes", linha)
 
 
 def cmd_teste_trial(args) -> int:
