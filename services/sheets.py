@@ -68,7 +68,7 @@ COLUNAS = {
     "trial": "Trial",  # opcional: "sim" = publica como trial reel no perfil principal
 }
 OBRIGATORIAS = {"copy", "titulo", "tags", "data_postar", "status", "link_drive"}
-EDITAVEIS = {"status", "status_cortes"}  # protege as fórmulas =AI() e as colunas da equipe
+EDITAVEIS = {"status", "status_cortes", "data_postar", "guilherme_2"}  # datas: só na reprogramação após erro  # protege as fórmulas =AI() e as colunas da equipe
 
 
 class Status:
@@ -79,6 +79,19 @@ class Status:
     POSTADO = "postado"
     EM_TESTE = "em teste"        # publicado como trial reel, aguardando o veredito
     ERRO = "erro"
+    REPROGRAMADO = "reprogramado"  # deu erro e o robô remarcou sozinho ("reprogramado 1/2")
+
+
+def status_efetivo(valor: str) -> str:
+    """Normaliza o status; "reprogramado N/M" conta como pendente."""
+    n = _normalizar(valor or "")
+    return Status.PENDENTE if n.startswith(Status.REPROGRAMADO) else n
+
+
+def tentativas(valor: str) -> int:
+    """Quantas vezes a linha já foi reprogramada ("reprogramado 2/2" -> 2)."""
+    m = re.match(r"\s*reprogramado\s*(\d+)", _normalizar(valor or ""))
+    return int(m.group(1)) if m else 0
 
 
 FORMATOS_DATA = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")
@@ -179,7 +192,7 @@ class Conteudo:
 
     @property
     def status_norm(self) -> str:
-        return _normalizar(self.status)
+        return status_efetivo(self.status)
 
     @property
     def data_postar_dt(self) -> datetime | None:

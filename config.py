@@ -58,6 +58,8 @@ META_API_VERSION = os.getenv("META_API_VERSION", "v23.0")
 META_TOKEN = os.getenv("META_TOKEN", "")          # token do usuário do sistema (vale para os 2 perfis)
 META_BUSINESS_ID = os.getenv("META_BUSINESS_ID", "6930898100278390")
 TIKTOK_DIAS = int(os.getenv("TIKTOK_DIAS", "10"))  # quantos dias à frente o kit do TikTok mostra
+REPROGRAMAR_MAX = int(os.getenv("REPROGRAMAR_MAX", "2"))  # vezes que o robô remarca sozinho depois de erro
+REPROGRAMAR_HORAS = float(os.getenv("REPROGRAMAR_HORAS", "1"))  # nova tentativa N x esse intervalo depois
 ATRASO_MAX_HORAS = float(os.getenv("ATRASO_MAX_HORAS", "12"))  # não publica sozinho o que atrasou mais que isso
 
 # Trial reels (teste com não seguidores antes do feed)

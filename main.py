@@ -18,7 +18,7 @@ import config
 from services import videos
 from services import trials
 from services.publishers import instagram, tiktok, youtube
-from services.sheets import Conteudo, PlanilhaConteudos, Status, _normalizar as _n
+from services.sheets import Conteudo, PlanilhaConteudos, Status, _normalizar as _n, status_efetivo, tentativas
 from utils import registro
 from utils.logger import configurar_logs
 
@@ -100,6 +100,45 @@ def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
 _COTA_YT_ESGOTADA = False
 
 
+# erros que não se resolvem tentando de novo (arquivo inexistente, linha mal preenchida)
+_ERROS_PERMANENTES = ("FileNotFoundError", "não encontrado", "não é vídeo", "ValueError")
+
+
+def _marcar_erro(planilha: PlanilhaConteudos, item: Conteudo, mensagem: str, campo: str) -> None:
+    """Em vez de só marcar "erro", remarca a linha para daqui a pouco (até REPROGRAMAR_MAX vezes).
+
+    Assim um erro passageiro (Instagram fora, conexão caída) não faz perder o conteúdo.
+    """
+    from datetime import datetime, timedelta
+    from services.sheets import TZ
+    atual = item.status_cortes if campo == "status_cortes" else item.status
+    feitas = tentativas(atual)
+    permanente = any(p in mensagem for p in _ERROS_PERMANENTES)
+    if permanente or feitas >= config.REPROGRAMAR_MAX:
+        motivo = "erro que não se resolve sozinho" if permanente else f"falhou {feitas + 1}x"
+        planilha.atualizar_status(item, Status.ERRO, f"{mensagem} ({motivo}; reprograme manualmente)", campo=campo)
+        return
+    n = feitas + 1
+    nova = (datetime.now(TZ) + timedelta(hours=config.REPROGRAMAR_HORAS * n))
+    nova = nova.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)  # hora cheia seguinte
+    nova_txt = nova.strftime("%d/%m/%Y %H:%M:%S")
+    campo_data = "guilherme_2" if campo == "status_cortes" or getattr(item, "_para_cortes", False) else "data_postar"
+    antiga = item.guilherme_2 if campo_data == "guilherme_2" else item.data_postar
+    if campo_data == "guilherme_2" and not item.cortes_dt:
+        campo_data = None  # trial sem data no @cortes: o robô já tenta de novo pelo veredito
+    try:
+        if campo_data:
+            planilha.atualizar(item, **{campo_data: nova_txt})
+        planilha.atualizar_status(
+            item, f"Reprogramado {n}/{config.REPROGRAMAR_MAX}",
+            f"{mensagem} | era {antiga or '-'}, nova tentativa {nova_txt if campo_data else 'na próxima execução'}",
+            campo=campo)
+        log.warning("Linha %s: erro, reprogramada para %s (tentativa %s/%s)", item.linha, nova_txt, n, config.REPROGRAMAR_MAX)
+    except Exception:
+        log.exception("Linha %s: não consegui reprogramar; marcando erro", item.linha)
+        planilha.atualizar_status(item, Status.ERRO, mensagem, campo=campo)
+
+
 def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str], teste: bool,
                    antecipado: bool = False) -> bool:
     """Publica a linha nas redes indicadas.
@@ -148,12 +187,12 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
         so_cortes_agora = getattr(item, "_para_cortes", False) and planilha.tem_status_cortes
         if not teste and so_cortes_agora:  # @cortes tem coluna própria: não mexe no Status do principal
             if erros:
-                planilha.atualizar_status(item, Status.ERRO, " | ".join(erros), campo="status_cortes")
+                _marcar_erro(planilha, item, " | ".join(erros), "status_cortes")
             else:
                 planilha.atualizar_status(item, Status.POSTADO, None, campo="status_cortes")
         elif not teste:
             if erros:
-                planilha.atualizar_status(item, Status.ERRO, " | ".join(erros))
+                _marcar_erro(planilha, item, " | ".join(erros), "status")
             elif not antecipado:
                 em_teste = item.eh_trial and not getattr(item, "_para_cortes", False)
                 planilha.atualizar_status(item, Status.EM_TESTE if em_teste else Status.POSTADO,
@@ -165,7 +204,7 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
         log.exception("Linha %s falhou", item.linha)
         if not teste:
             campo = "status_cortes" if getattr(item, "_para_cortes", False) and planilha.tem_status_cortes else "status"
-            planilha.atualizar_status(item, Status.ERRO, f"{type(e).__name__}: {e}", campo=campo)
+            _marcar_erro(planilha, item, f"{type(e).__name__}: {e}", campo)
         return False
     finally:
         if hospedagem:
@@ -262,7 +301,7 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
         if registro.ja_publicado(item.chave, "instagram2"):
             continue
         pend = {_n(Status.PENDENTE), _n(Status.AGENDADO)}
-        sc = _n(item.status_cortes)
+        sc = status_efetivo(item.status_cortes)
         if sc and sc not in pend:
             continue  # Status Cortes: postado, erro, manual... (só "Pendente" ou vazio seguem)
         if item.so_cortes:
