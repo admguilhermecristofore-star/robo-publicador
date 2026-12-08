@@ -68,4 +68,4 @@ TRIAL_TEMPO_MIN_S = float(os.getenv("TRIAL_TEMPO_MIN_S", "10"))      # tempo mé
 TRIAL_COMP_MIL_MIN = float(os.getenv("TRIAL_COMP_MIL_MIN", "10"))    # compartilhamentos por mil de alcance para vencer
 TRIAL_TEMPO_GANCHO_S = float(os.getenv("TRIAL_TEMPO_GANCHO_S", "7")) # abaixo disso o problema é o gancho
 TRIAL_VENCEDORES_DIA = int(os.getenv("TRIAL_VENCEDORES_DIA", "2"))   # quantos liberar por dia na principal
-TRIAL_MAX_DIA = int(os.getenv("TRIAL_MAX_DIA", "5"))                 # trava: trials por dia no perfil principal
+TRIAL_MAX_DIA = int(os.getenv("TRIAL_MAX_DIA", "13"))                 # trava: trials por dia no perfil principal
