@@ -337,6 +337,12 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
             continue
         pend = {_n(Status.PENDENTE), _n(Status.AGENDADO)}
         sc = status_efetivo(item.status_cortes)
+        if sc in (Status.POSTADO, Status.EM_TESTE) and sc == item.status_norm:
+            # Status Cortes igual ao Status do principal e o robô nunca postou no @cortes:
+            # foi copiado da coluna H (não é post real). Vale como pendente.
+            log.warning("Linha %s: Status Cortes '%s' copiado do principal, sem post no @cortes; tratando como pendente",
+                        item.linha, item.status_cortes)
+            sc = Status.PENDENTE
         if sc and sc not in pend:
             continue  # Status Cortes: postado, erro, manual... (só "Pendente" ou vazio seguem)
         if item.so_cortes:
