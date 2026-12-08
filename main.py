@@ -282,6 +282,9 @@ def cmd_publicar(args) -> int:
     return 0 if ok == len(tarefas) else 1
 
 
+_ULTIMA_SUB = None  # horário da última vaga preenchida nesta execução (para não juntar dois de uma vez)
+
+
 def _substituir_no_cortes(planilha: PlanilhaConteudos, vaga: Conteudo) -> bool:
     """Um trial que não vai para o @cortes deixa a vaga vazia. Puxa para ela o conteúdo só-@cortes
     pendente programado mais lá na frente (o fim da fila), para a grade não ficar com buraco."""
@@ -296,7 +299,12 @@ def _substituir_no_cortes(planilha: PlanilhaConteudos, vaga: Conteudo) -> bool:
         log.info("Linha %s: sem conteúdo do @cortes na fila para ocupar a vaga", vaga.linha)
         return False
     sub = max(candidatos, key=lambda c: c.cortes_dt)
-    quando = max(vaga.cortes_dt, agora).strftime("%d/%m/%Y %H:%M:%S")
+    global _ULTIMA_SUB
+    hora = max(vaga.cortes_dt, agora)
+    if _ULTIMA_SUB is not None and hora < _ULTIMA_SUB + timedelta(hours=1):
+        hora = _ULTIMA_SUB + timedelta(hours=1)  # já preenchi uma vaga agora: esta vai 1h depois
+    _ULTIMA_SUB = hora
+    quando = hora.strftime("%d/%m/%Y %H:%M:%S")
     era = sub.guilherme_2
     planilha.atualizar(sub, guilherme_2=quando)
     planilha.atualizar_status(sub, Status.PENDENTE, f"Puxado de {era} para a vaga da linha {vaga.linha} "
@@ -322,7 +330,6 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
     # 1) data marcada na coluna "Guilherme 2" (ex.: 7 dias depois da principal)
     vereditos = trials.vereditos_por_linha()
     feitos = 0
-    substituiu = False
     for item in planilha.buscar_cortes_agendados():
         if feitos >= config.MAX_POR_EXECUCAO:
             break
@@ -349,8 +356,7 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
                 planilha.atualizar_status(item, f"Não vai ({motivo})",
                                           f"Trial {motivo}: não foi para o @cortes", campo="status_cortes")
                 log.info("Linha %s: %s, não vai para o @cortes", item.linha, motivo)
-                if not substituiu:
-                    substituiu = _substituir_no_cortes(planilha, item)
+                _substituir_no_cortes(planilha, item)
                 continue
         item._para_cortes = True
         log.info("Linha %s: @cortes na data da coluna Guilherme 2 (%s)", item.linha, item.guilherme_2)
