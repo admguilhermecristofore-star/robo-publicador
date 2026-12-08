@@ -282,6 +282,29 @@ def cmd_publicar(args) -> int:
     return 0 if ok == len(tarefas) else 1
 
 
+def _substituir_no_cortes(planilha: PlanilhaConteudos, vaga: Conteudo) -> bool:
+    """Um trial que não vai para o @cortes deixa a vaga vazia. Puxa para ela o conteúdo só-@cortes
+    pendente programado mais lá na frente (o fim da fila), para a grade não ficar com buraco."""
+    from datetime import datetime, timedelta
+    from services.sheets import TZ
+    agora = datetime.now(TZ)
+    candidatos = [c for c in planilha.listar(Status.PENDENTE, Status.AGENDADO)
+                  if c.so_cortes and c.cortes_dt and c.cortes_dt > agora + timedelta(hours=24)
+                  and status_efetivo(c.status_cortes) in ("", Status.PENDENTE) and not c.problemas
+                  and not registro.ja_publicado(c.chave, "instagram2")]
+    if not candidatos:
+        log.info("Linha %s: sem conteúdo do @cortes na fila para ocupar a vaga", vaga.linha)
+        return False
+    sub = max(candidatos, key=lambda c: c.cortes_dt)
+    quando = max(vaga.cortes_dt, agora).strftime("%d/%m/%Y %H:%M:%S")
+    era = sub.guilherme_2
+    planilha.atualizar(sub, guilherme_2=quando)
+    planilha.atualizar_status(sub, Status.PENDENTE, f"Puxado de {era} para a vaga da linha {vaga.linha} "
+                              "(trial que não foi para o @cortes)", campo="status_cortes")
+    log.info("Linha %s (era %s) ocupa a vaga do @cortes da linha %s em %s", sub.linha, era, vaga.linha, quando)
+    return True
+
+
 def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
     """Lê os testes em andamento e manda para o @cortes o que o veredito mandou."""
     if "instagram" not in redes:
@@ -299,6 +322,7 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
     # 1) data marcada na coluna "Guilherme 2" (ex.: 7 dias depois da principal)
     vereditos = trials.vereditos_por_linha()
     feitos = 0
+    substituiu = False
     for item in planilha.buscar_cortes_agendados():
         if feitos >= config.MAX_POR_EXECUCAO:
             break
@@ -320,9 +344,14 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
         elif item.eh_trial:
             v = vereditos.get(item.linha, "")
             if v not in (trials.VENCEU, trials.MEIO):
-                if v == trials.GANCHO:
-                    log.info("Linha %s: perdeu no gancho, não vai para o @cortes", item.linha)
-                continue  # ainda em teste ou perdeu no gancho
+                # perdeu no gancho (ou teste sem veredito): não repostar, mas sem deixar buraco na grade
+                motivo = "perdeu no gancho" if v == trials.GANCHO else "teste sem veredito"
+                planilha.atualizar_status(item, f"Não vai ({motivo})",
+                                          f"Trial {motivo}: não foi para o @cortes", campo="status_cortes")
+                log.info("Linha %s: %s, não vai para o @cortes", item.linha, motivo)
+                if not substituiu:
+                    substituiu = _substituir_no_cortes(planilha, item)
+                continue
         item._para_cortes = True
         log.info("Linha %s: @cortes na data da coluna Guilherme 2 (%s)", item.linha, item.guilherme_2)
         if publicar_linha(planilha, item, ["instagram2"], teste=False):
