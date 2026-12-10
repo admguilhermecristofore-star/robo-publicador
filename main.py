@@ -139,6 +139,18 @@ def _marcar_erro(planilha: PlanilhaConteudos, item: Conteudo, mensagem: str, cam
         planilha.atualizar_status(item, Status.ERRO, mensagem, campo=campo)
 
 
+def _ja_saiu(item: Conteudo, rede: str) -> str | None:
+    """Já publicado nessa rede? Um trial não conta para a linha da vencedora (reel normal, Trial vazio)."""
+    pid = registro.ja_publicado(item.chave, rede)
+    if pid and rede == "instagram" and not item.eh_trial:
+        try:
+            if pid in trials.ids_trial():
+                return None
+        except Exception:
+            log.warning("Não consegui ler a aba Testes para conferir o post %s", pid)
+    return pid
+
+
 def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str], teste: bool,
                    antecipado: bool = False) -> bool:
     """Publica a linha nas redes indicadas.
@@ -150,7 +162,7 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
     redes = redes_do_item(item, redes)
     redes_agora = [r for r in redes if r in PROGRAMAVEIS] if antecipado else redes
     try:
-        pendentes = redes_agora if teste else [r for r in redes_agora if not registro.ja_publicado(item.chave, r)]
+        pendentes = redes_agora if teste else [r for r in redes_agora if not _ja_saiu(item, r)]
         if not pendentes:
             log.info("Linha %s: já publicada em %s", item.linha, ", ".join(redes_agora))
         else:
@@ -325,6 +337,11 @@ def _rodar_trials(planilha: PlanilhaConteudos, redes: list[str]) -> None:
         trials.ler()
     except Exception:
         log.exception("Falha ao ler os trials (a publicação continua)")
+    try:
+        from services import vencedoras
+        vencedoras.rodar(planilha)
+    except Exception:
+        log.exception("Falha ao escolher as versões vencedoras (a publicação continua)")
     if "instagram2" not in redes:
         return
     # 1) data marcada na coluna "Guilherme 2" (ex.: 7 dias depois da principal)

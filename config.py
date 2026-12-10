@@ -68,4 +68,12 @@ TRIAL_TEMPO_MIN_S = float(os.getenv("TRIAL_TEMPO_MIN_S", "10"))      # tempo mé
 TRIAL_COMP_MIL_MIN = float(os.getenv("TRIAL_COMP_MIL_MIN", "10"))    # compartilhamentos por mil de alcance para vencer
 TRIAL_TEMPO_GANCHO_S = float(os.getenv("TRIAL_TEMPO_GANCHO_S", "7")) # abaixo disso o problema é o gancho
 TRIAL_VENCEDORES_DIA = int(os.getenv("TRIAL_VENCEDORES_DIA", "2"))   # quantos liberar por dia na principal
+# Vencedora entre as versões do mesmo vídeo (services/vencedoras.py)
+VENCEDORAS_MODO_TESTE = os.getenv("VENCEDORAS_MODO_TESTE", "true").lower() in ("1", "true", "sim", "yes")
+VENCEDORA_CRITERIO = os.getenv("VENCEDORA_CRITERIO", "views")         # desempate: compart./mil
+VENCEDORA_MARGEM = float(os.getenv("VENCEDORA_MARGEM", "0.10"))        # diferença de views abaixo disso = empate
+VENCEDORA_DIAS_DEPOIS = int(os.getenv("VENCEDORA_DIAS_DEPOIS", "2"))   # vaga: mesmo turno, N dias depois do teste
+VENCEDORA_PERDEDORAS = os.getenv("VENCEDORA_PERDEDORAS", "arquivar")   # "arquivar" ou "cortes"
+VENCEDORAS_DESDE = os.getenv("VENCEDORAS_DESDE", "01/12/2026")         # só grupos testados a partir desta data
+VENCEDORAS_JANELA_HORAS = float(os.getenv("VENCEDORAS_JANELA_HORAS", "72"))  # fora do modo teste: só grupos recém-fechados
 TRIAL_MAX_DIA = int(os.getenv("TRIAL_MAX_DIA", "13"))                 # trava: trials por dia no perfil principal

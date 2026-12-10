@@ -89,6 +89,18 @@ def registrar(item, post_id: str, link: str = "") -> None:
     log.info("Trial registrado na aba Testes: linha %s, post %s", item.linha, post_id)
 
 
+_ids = None
+
+
+def ids_trial() -> set[str]:
+    """IDs de post que foram trial (para a versão vencedora poder sair de novo como reel normal)."""
+    global _ids
+    if _ids is None:
+        _ids = {r[C["ID do post"]].strip() for r in _aba().get_all_values()[1:]
+                if len(r) > C["ID do post"] and r[C["ID do post"]].strip()}
+    return _ids
+
+
 def trials_hoje() -> int:
     hoje = datetime.now(TZ).date()
     return sum(1 for r in _aba().get_all_values()[1:]
@@ -133,6 +145,8 @@ def ler(conta: dict | None = None) -> list[dict]:
             continue  # caso encerrado
         if r[C["Liberado?"]].strip().lower() == "n/a":
             continue  # não é teste (ex.: saiu como Reel normal)
+        if r[C["Veredito"]].startswith("PERDEU PARA") or r[C["O que fazer"]].strip() == "arquivado":
+            continue  # perdeu para outra versão do mesmo vídeo: arquivado
         horas = (agora - publicado).total_seconds() / 3600
         if horas > 24 * 10:
             continue  # testes velhos não são mais relidos
