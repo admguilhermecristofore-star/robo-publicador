@@ -252,6 +252,13 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
 
 def cmd_publicar(args) -> int:
     redes = [r.strip() for r in (args.redes or config.REDES_ATIVAS).split(",") if r.strip()]
+    if "facebook" in redes and not args.teste:
+        try:
+            from services.publishers import facebook
+            facebook._pagina()
+        except Exception as e:
+            log.warning("Facebook fora: %s — o Instagram segue normal", e)
+            redes = [r for r in redes if r != "facebook"]
     desconhecidas = set(redes) - PUBLICADORES.keys()
     if desconhecidas:
         log.error("Redes não implementadas: %s. Disponíveis: %s", desconhecidas, list(PUBLICADORES))
