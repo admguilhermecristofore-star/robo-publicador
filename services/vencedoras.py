@@ -91,11 +91,12 @@ def _eh_video(c) -> bool:
 # ---------------------------------------------------------------------------
 # Vaga
 # ---------------------------------------------------------------------------
-def _vaga(itens, base: datetime, agora: datetime) -> datetime | None:
+def _vaga(itens, base: datetime, agora: datetime, reservas: list | None = None) -> datetime | None:
     """Primeiro horário livre: mesmo turno, 2 dias depois; senão os dias seguintes;
     senão qualquer hora livre da grade (7h–19h) a partir do mesmo dia."""
     ocupados = [(c.data_postar_dt, _eh_video(c)) for c in itens
                 if c.data_postar_dt and _normalizar(c.status) not in ("vetado", "vetada")]
+    ocupados += [(t, True) for t in (reservas or [])]  # vagas já dadas a outros grupos nesta rodada
 
     def livre(t: datetime) -> bool:
         if t < agora + timedelta(hours=1):
@@ -109,6 +110,9 @@ def _vaga(itens, base: datetime, agora: datetime) -> datetime | None:
 
     turno = TURNOS[_turno(base.hour)]
     dia0 = (base + timedelta(days=config.VENCEDORA_DIAS_DEPOIS)).replace(minute=0, second=0, microsecond=0)
+    hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
+    if dia0 < hoje:
+        dia0 = dia0.replace(year=hoje.year, month=hoje.month, day=hoje.day)  # teste antigo: a partir de hoje
     for extra in range(7):
         for h in turno:
             t = (dia0 + timedelta(days=extra)).replace(hour=h)
@@ -169,6 +173,7 @@ def rodar(planilha: PlanilhaConteudos) -> int:
         por_grupo.setdefault(grupo(c.nome_arquivo or c.link_drive), []).append(c)
 
     decididos = 0
+    reservas: list[datetime] = []
     for g, membros in por_grupo.items():
         membros.sort(key=lambda c: c.data_postar_dt)
         # o mesmo vídeo pode ser testado de novo semanas depois: separa por janela de 36h
@@ -241,7 +246,9 @@ def rodar(planilha: PlanilhaConteudos) -> int:
 
             # 4) vaga
             base = min(c.data_postar_dt for c in validos)
-            vaga = _vaga(itens, base, agora)
+            vaga = _vaga(itens, base, agora, reservas)
+            if vaga is not None:
+                reservas.append(vaga)
             if vaga is None:
                 obs.append("sem horário livre na grade nos próximos 7 dias")
 
