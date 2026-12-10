@@ -61,6 +61,20 @@ def _instagram(rede):
     return publicar
 
 
+def _facebook(video, item, teste):
+    """Mesmo conteúdo do Instagram principal na página do Facebook."""
+    from services.publishers import facebook
+    if item.eh_imagem:  # "video" aqui é a lista de links das imagens já hospedadas
+        return facebook.publicar_imagens(video, item.legenda)
+    from services import imagens
+    hosp = imagens.Hospedagem()
+    try:
+        url = hosp.enviar(video.name, video.read_bytes())
+        return facebook.publicar_video(url, item.legenda)
+    finally:
+        hosp.apagar()
+
+
 def _tiktok(video, item, teste):
     # sem auditoria o TikTok só aceita privado; no --teste força privado sempre
     return tiktok.publicar_video(video, item.legenda, privacidade="SELF_ONLY" if teste else None)
@@ -72,6 +86,7 @@ PUBLICADORES = {
     "instagram": _instagram("instagram"),
     "instagram2": _instagram("instagram2"),
     "tiktok": _tiktok,
+    "facebook": _facebook,
 }
 # redes que aceitam programar com antecedência (as outras publicam na hora)
 PROGRAMAVEIS = {"youtube"}
@@ -83,8 +98,10 @@ def redes_do_item(item: Conteudo, redes: list[str]) -> list[str]:
     Linha com Trial = sim: só o perfil principal (como trial). O @cortes vem depois,
     pelo veredito do teste (ver services/trials.py).
     """
-    if item.eh_imagem:  # carrossel/estático: só Instagram
-        redes = [r for r in redes if r in ("instagram", "instagram2")]
+    if item.eh_imagem:  # carrossel/estático: Instagram e Facebook
+        redes = [r for r in redes if r in ("instagram", "instagram2", "facebook")]
+    if item.eh_trial or getattr(item, "_para_cortes", False):  # Facebook: só o que sai normal no principal
+        redes = [r for r in redes if r != "facebook"]
     if item.eh_trial or getattr(item, "_para_cortes", False):  # teste e @cortes não vão para o YouTube
         redes = [r for r in redes if r != "youtube"]
     if getattr(item, "_para_cortes", False):
@@ -189,10 +206,10 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
                             trials.registrar(item, post_id)
                 except Exception as e:
                     log.exception("Linha %s: falha no %s", item.linha, rede)
-                    if rede == "youtube":  # YouTube é extra: não trava o Status do Instagram
+                    if rede in ("youtube", "facebook"):  # extras: não travam o Status do Instagram
                         if "Cota" in str(e):
                             globals()["_COTA_YT_ESGOTADA"] = True
-                        avisos.append(f"youtube: {e}")
+                        avisos.append(f"{rede}: {e}")
                     else:
                         erros.append(f"{rede}: {e}")
 

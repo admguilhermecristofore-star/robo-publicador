@@ -54,6 +54,7 @@ REDES_ATIVAS = os.getenv("REDES_ATIVAS", "youtube")            # ex.: youtube,in
 YOUTUBE_PRIVACY = os.getenv("YOUTUBE_PRIVACY", "private")      # private | unlisted | public
 MAX_POR_EXECUCAO = int(os.getenv("MAX_POR_EXECUCAO", "5"))     # trava de segurança por execução
 YOUTUBE_ANTECEDENCIA_HORAS = float(os.getenv("YOUTUBE_ANTECEDENCIA_HORAS", "24"))  # 0 = não programa, publica na hora
+FACEBOOK_PAGE_ID = os.getenv("FACEBOOK_PAGE_ID", "440544569132922")  # página ligada ao @guilhermecristoforeofc
 META_API_VERSION = os.getenv("META_API_VERSION", "v23.0")
 META_TOKEN = os.getenv("META_TOKEN", "")          # token do usuário do sistema (vale para os 2 perfis)
 META_BUSINESS_ID = os.getenv("META_BUSINESS_ID", "6930898100278390")
