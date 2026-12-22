@@ -38,8 +38,12 @@ def _instagram(rede):
             raise RuntimeError(f"{rede}: INSTAGRAM_ID/META_TOKEN não preenchidos no .env")
         if teste:
             log.warning("Instagram não tem modo privado: o --teste PUBLICA de verdade no perfil")
+        # collab só no perfil principal; o @cortes sai sem convite
+        colab = item.colaboradores if rede == "instagram" and not getattr(item, "_para_cortes", False) else []
+        if colab:
+            log.info("Linha %s: collab com %s (o convite precisa ser aceito no app)", item.linha, ", ".join(colab))
         if item.eh_imagem:  # carrossel/estático: "video" aqui é a lista de links das imagens
-            return instagram.publicar_imagens(video, item.legenda, conta)
+            return instagram.publicar_imagens(video, item.legenda, conta, colaboradores=colab)
         trial = rede == "instagram" and item.eh_trial and not getattr(item, "_para_cortes", False)
         if trial:
             log.info("Linha %s: publicando como TRIAL REEL (só não seguidores)", item.linha)
@@ -55,7 +59,7 @@ def _instagram(rede):
         hosp = imagens.Hospedagem()
         try:
             url = hosp.enviar(video.name, video.read_bytes())
-            return instagram.publicar_reel(video, item.legenda, conta, video_url=url)
+            return instagram.publicar_reel(video, item.legenda, conta, video_url=url, colaboradores=colab)
         finally:
             hosp.apagar()
     return publicar

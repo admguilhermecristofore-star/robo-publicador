@@ -120,13 +120,16 @@ def descobrir_contas(token: str, business_id: str) -> list[dict]:
 # Publicação
 # ---------------------------------------------------------------------------
 def criar_container_trial(video_url: str, legenda: str, conta: dict, compartilhar_no_feed: bool = True,
-                          espera_max_s: int = 1500, trial: bool = True) -> str:
+                          espera_max_s: int = 1500, trial: bool = True,
+                          colaboradores: list[str] | None = None) -> str:
     """Cria (sem publicar) o contêiner do Reel (trial ou normal) a partir de um link público e espera processar."""
     if not video_url:
         raise ErroInstagram("Envio por link precisa do vídeo em link público (video_url)")
     token = token_atual(conta)
     dados = {"media_type": "REELS", "video_url": video_url, "caption": (legenda or "").strip()[:LIMITE_LEGENDA],
              "share_to_feed": "true" if compartilhar_no_feed else "false", "access_token": token}
+    if colaboradores:  # collab: o convite vai para esses perfis, que precisam aceitar no app
+        dados["collaborators"] = json.dumps(colaboradores)
     if trial:
         dados["trial_params"] = json.dumps({"graduation_strategy": "MANUAL"})
     container = _checar(requests.post(f"{API}/{conta['ig_id']}/media", data=dados, timeout=120))["id"]
@@ -136,9 +139,11 @@ def criar_container_trial(video_url: str, legenda: str, conta: dict, compartilha
     return container
 
 
-def _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial: bool = True) -> str:
+def _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial: bool = True,
+                    colaboradores: list[str] | None = None) -> str:
     token = token_atual(conta)
-    container = criar_container_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial=trial)
+    container = criar_container_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial=trial,
+                                      colaboradores=colaboradores)
     media_id = _checar(requests.post(f"{API}/{conta['ig_id']}/media_publish", data={
         "creation_id": container, "access_token": token}, timeout=60))["id"]
     try:
@@ -152,7 +157,8 @@ def _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_
 
 
 def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: bool = True,
-                  espera_max_s: int = 1500, trial: bool = False, video_url: str | None = None) -> str:
+                  espera_max_s: int = 1500, trial: bool = False, video_url: str | None = None,
+                  colaboradores: list[str] | None = None) -> str:
     """Publica o Reel e devolve o ID da publicação.
 
     trial=True: publica como trial reel (só não seguidores). A liberação para os
@@ -167,13 +173,16 @@ def publicar_reel(video: Path, legenda: str, conta: dict, compartilhar_no_feed: 
         # publicou como Reel normal. Trial só vai por link público (video_url).
         return _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s)
     if video_url:  # vídeo grande: por link é mais confiável que o envio direto do arquivo
-        return _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial=False)
+        return _publicar_trial(video_url, legenda, conta, compartilhar_no_feed, espera_max_s, trial=False,
+                               colaboradores=colaboradores)
 
     # 1. contêiner
     campos = {
         "media_type": "REELS", "upload_type": "resumable", "caption": legenda,
         "share_to_feed": "true" if compartilhar_no_feed else "false", "access_token": token,
     }
+    if colaboradores:
+        campos["collaborators"] = json.dumps(colaboradores)
     if trial:
         campos["trial_params"] = json.dumps({"graduation_strategy": "MANUAL"})
     dados = _checar(requests.post(f"{API}/{ig_id}/media", data=campos, timeout=60))
@@ -236,7 +245,8 @@ def _esperar(container: str, token: str, espera_max_s: int = 300) -> None:
         time.sleep(5)
 
 
-def publicar_imagens(urls: list[str], legenda: str, conta: dict) -> str:
+def publicar_imagens(urls: list[str], legenda: str, conta: dict,
+                     colaboradores: list[str] | None = None) -> str:
     """Estático (1 imagem) ou carrossel (2 a 10). As imagens precisam estar em link público (JPEG)."""
     if not urls:
         raise ErroInstagram("Nenhuma imagem para publicar")
@@ -246,9 +256,10 @@ def publicar_imagens(urls: list[str], legenda: str, conta: dict) -> str:
     ig_id = conta["ig_id"]
     legenda = (legenda or "").strip()[:LIMITE_LEGENDA]
 
+    extra = {"collaborators": json.dumps(colaboradores)} if colaboradores else {}
     if len(urls) == 1:
         container = _checar(requests.post(f"{API}/{ig_id}/media", data={
-            "image_url": urls[0], "caption": legenda, "access_token": token}, timeout=120))["id"]
+            "image_url": urls[0], "caption": legenda, "access_token": token, **extra}, timeout=120))["id"]
     else:
         filhos = []
         for url in urls:
@@ -259,7 +270,7 @@ def publicar_imagens(urls: list[str], legenda: str, conta: dict) -> str:
             _esperar(filho, token)
         container = _checar(requests.post(f"{API}/{ig_id}/media", data={
             "media_type": "CAROUSEL", "children": ",".join(filhos), "caption": legenda,
-            "access_token": token}, timeout=120))["id"]
+            "access_token": token, **extra}, timeout=120))["id"]
     log.info("Instagram (%s): contêiner %s com %s imagem(ns)", conta["rede"], container, len(urls))
     _esperar(container, token)
 

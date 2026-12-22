@@ -66,6 +66,7 @@ COLUNAS = {
     "link_drive": "Link drive",
     "status_cortes": "Status Cortes",  # opcional: status só do @cortes (coluna S)
     "trial": "Trial",  # opcional: "sim" = publica como trial reel no perfil principal
+    "collab": "Collab",  # opcional: @ dos perfis convidados (até 3), só no perfil principal
 }
 OBRIGATORIAS = {"copy", "titulo", "tags", "data_postar", "status", "link_drive"}
 EDITAVEIS = {"status", "status_cortes", "data_postar", "guilherme_2"}  # datas: só na reprogramação após erro  # protege as fórmulas =AI() e as colunas da equipe
@@ -170,6 +171,7 @@ class Conteudo:
     link_drive: str = ""
     trial: str = ""
     status_cortes: str = ""
+    collab: str = ""
 
     @property
     def cortes_dt(self) -> datetime | None:
@@ -180,6 +182,12 @@ class Conteudo:
     def eh_imagem(self) -> bool:
         """Carrossel ou estático (coluna tipo): imagens da pasta CALENDARIO."""
         return _normalizar(self.tipo).startswith(("carross", "estatic", "imagem", "foto"))
+
+    @property
+    def colaboradores(self) -> list[str]:
+        """Coluna "Collab": @ dos perfis convidados (até 3), separados por vírgula ou espaço."""
+        nomes = [n.strip().lstrip("@").strip() for n in re.split(r"[,;\s]+", self.collab or "")]
+        return [n for n in nomes if n][:3]
 
     @property
     def so_cortes(self) -> bool:
