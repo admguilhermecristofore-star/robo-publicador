@@ -126,16 +126,17 @@ _ERROS_PERMANENTES = ("FileNotFoundError", "não encontrado", "não é vídeo", 
 
 
 def _marcar_erro(planilha: PlanilhaConteudos, item: Conteudo, mensagem: str, campo: str) -> None:
-    """Em vez de só marcar "erro", remarca a linha para daqui a pouco (até REPROGRAMAR_MAX vezes).
+    """Em vez de só marcar "erro", remarca a linha para daqui a pouco; na falha REPROGRAMAR_MAX vira "erro".
 
     Assim um erro passageiro (Instagram fora, conexão caída) não faz perder o conteúdo.
     """
     from datetime import datetime, timedelta
     from services.sheets import TZ
     atual = item.status_cortes if campo == "status_cortes" else item.status
-    feitas = tentativas(atual)
+    # a contagem vem de antes do "processando", que apaga o "Reprogramado N/M" do Status
+    feitas = getattr(item, "_falhas", {}).get(campo, tentativas(atual))
     permanente = any(p in mensagem for p in _ERROS_PERMANENTES)
-    if permanente or feitas >= config.REPROGRAMAR_MAX:
+    if permanente or feitas + 1 >= config.REPROGRAMAR_MAX:
         motivo = "erro que não se resolve sozinho" if permanente else f"falhou {feitas + 1}x"
         planilha.atualizar_status(item, Status.ERRO, f"{mensagem} ({motivo}; reprograme manualmente)", campo=campo)
         return
@@ -180,6 +181,7 @@ def publicar_linha(planilha: PlanilhaConteudos, item: Conteudo, redes: list[str]
     """
     video, temporario, sucesso, hospedagem = None, False, False, None
     erros, avisos = [], []
+    item._falhas = {"status": tentativas(item.status), "status_cortes": tentativas(item.status_cortes)}
     redes = redes_do_item(item, redes)
     redes_agora = [r for r in redes if r in PROGRAMAVEIS] if antecipado else redes
     try:
